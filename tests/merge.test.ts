@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest'
+import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
+import { createGame } from '../src/game/createGame.ts'
+import { tryMerge } from '../src/game/merge.ts'
+import type { Bubble, GameState } from '../src/game/types.ts'
+
+function makeState(): GameState {
+  return createGame({
+    categories: [
+      { id: 'a', name: 'A', enabled: true, items: ['a1', 'a2', 'a3'] },
+      { id: 'b', name: 'B', enabled: true, items: ['b1'] },
+    ],
+    seed: 1,
+    now: 0,
+  })
+}
+
+function bubblesOf(state: GameState, categoryId: string): Bubble[] {
+  return state.bubbles.filter((bubble) => bubble.categoryId === categoryId)
+}
+
+describe('tryMerge', () => {
+  it('merges same-category bubbles, preserving area and combining words', () => {
+    const state = makeState()
+    const [a1, a2] = bubblesOf(state, 'a')
+
+    a1.position = { x: 0, y: 0 }
+    a2.position = { x: 10, y: 0 }
+
+    const areaBefore = a1.radius ** 2 + a2.radius ** 2
+    const result = tryMerge(state, a1.id, a2.id)
+
+    expect(result.kind).toBe('merged')
+    if (result.kind !== 'merged') throw new Error('expected a merge')
+    expect(result.bubble).toBe(a1)
+    expect(result.absorbedId).toBe(a2.id)
+
+    expect(state.bubbles).toHaveLength(3)
+    expect(state.bubbles).not.toContain(a2)
+    expect([...a1.wordIds].sort()).toEqual(['word-a-0', 'word-a-1'])
+    expect(a1.radius ** 2).toBeCloseTo(areaBefore)
+    expect(a1.position.x).toBeCloseTo(5)
+    expect(a1.position.y).toBeCloseTo(0)
+    expect(state.mistakes).toBe(0)
+  })
+
+  it('uses an area-weighted centroid when the bubbles differ in size', () => {
+    const state = makeState()
+    const [a1, a2, a3] = bubblesOf(state, 'a')
+
+    tryMerge(state, a1.id, a2.id)
+
+    a1.position = { x: 0, y: 0 }
+    a3.position = { x: 30, y: 0 }
+
+    tryMerge(state, a1.id, a3.id)
+
+    // a1 now has twice the area of a3, so the centroid is one third of the way.
+    expect(a1.position.x).toBeCloseTo(10)
+    expect(a1.position.y).toBeCloseTo(0)
+  })
+
+  it('grows the radius by sqrt(word count) across a merge chain', () => {
+    const state = makeState()
+    const [a1, a2, a3] = bubblesOf(state, 'a')
+
+    tryMerge(state, a1.id, a2.id)
+    expect(a1.radius).toBeCloseTo(BASE_BUBBLE_RADIUS * Math.sqrt(2))
+
+    tryMerge(state, a1.id, a3.id)
+    expect(a1.wordIds).toHaveLength(3)
+    expect(a1.radius).toBeCloseTo(BASE_BUBBLE_RADIUS * Math.sqrt(3))
+  })
+
+  it('rejects different-category bubbles and counts a mistake', () => {
+    const state = makeState()
+    const [a1] = bubblesOf(state, 'a')
+    const [b1] = bubblesOf(state, 'b')
+
+    const result = tryMerge(state, a1.id, b1.id)
+
+    expect(result).toEqual({
+      kind: 'rejected',
+      reason: 'different-category',
+      mistakes: 1,
+    })
+    expect(state.mistakes).toBe(1)
+    expect(state.bubbles).toHaveLength(4)
+    expect(a1.wordIds).toHaveLength(1)
+    expect(b1.wordIds).toHaveLength(1)
+  })
+
+  it('counts one mistake per rejected attempt', () => {
+    const state = makeState()
+    const [a1] = bubblesOf(state, 'a')
+    const [b1] = bubblesOf(state, 'b')
+
+    tryMerge(state, a1.id, b1.id)
+    tryMerge(state, a1.id, b1.id)
+
+    expect(state.mistakes).toBe(2)
+  })
+
+  it('ignores a bubble merged with itself', () => {
+    const state = makeState()
+    const [a1] = bubblesOf(state, 'a')
+
+    expect(tryMerge(state, a1.id, a1.id)).toEqual({
+      kind: 'ignored',
+      reason: 'same-bubble',
+    })
+    expect(state.mistakes).toBe(0)
+  })
+
+  it('ignores unknown bubble ids', () => {
+    const state = makeState()
+    const [a1] = bubblesOf(state, 'a')
+
+    expect(tryMerge(state, a1.id, 'missing')).toEqual({
+      kind: 'ignored',
+      reason: 'missing-bubble',
+    })
+    expect(state.mistakes).toBe(0)
+  })
+
+  it('cannot merge an already-absorbed bubble', () => {
+    const state = makeState()
+    const [a1, a2, a3] = bubblesOf(state, 'a')
+
+    tryMerge(state, a1.id, a2.id)
+
+    expect(tryMerge(state, a2.id, a3.id)).toEqual({
+      kind: 'ignored',
+      reason: 'missing-bubble',
+    })
+  })
+
+  it('inherits label, hue, and reveal state when the survivor has none', () => {
+    const state = makeState()
+    const [a1, a2] = bubblesOf(state, 'a')
+
+    a2.label = 'Mine'
+    a2.hue = 120
+    a2.revealed = true
+
+    tryMerge(state, a1.id, a2.id)
+
+    expect(a1.label).toBe('Mine')
+    expect(a1.hue).toBe(120)
+    expect(a1.revealed).toBe(true)
+  })
+
+  it('keeps the survivor metadata when both bubbles have it', () => {
+    const state = makeState()
+    const [a1, a2] = bubblesOf(state, 'a')
+
+    a1.label = 'Keep'
+    a1.hue = 10
+    a2.label = 'Other'
+    a2.hue = 200
+
+    tryMerge(state, a1.id, a2.id)
+
+    expect(a1.label).toBe('Keep')
+    expect(a1.hue).toBe(10)
+  })
+})

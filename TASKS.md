@@ -29,8 +29,8 @@ The category identity is hidden from the player until they either deduce it or r
 | --- | --- | --- |
 | Build tool | Vite + TypeScript (`vanilla-ts`) | Already scaffolded; no UI framework needed for a canvas game. |
 | Rendering | Canvas 2D | 400 animated bubbles are cheaper to draw on a canvas than as DOM nodes. |
-| Physics | Small custom 2D circle simulation | The required behaviour (repulsion, cohesion, drag, merge) is simple; avoids a heavy physics dependency. |
-| Spatial queries | Uniform spatial hash grid | Keeps neighbour lookups near O(n) instead of O(n²). |
+| Physics | Position-based constraint solver over the Voronoi graph | No force integration, so a resting board is inert and never jitters; runs only when something changes. |
+| Neighbour graph | Gabriel subgraph of the Delaunay triangulation (`delaunator`) | True Voronoi adjacency without degenerate sliver edges; fills interior holes. |
 | Config format | YAML parsed with the `yaml` package | Requested by the spec; easy to edit and review. |
 | Validation | Shared TypeScript module + CLI + unit tests | Same rules at startup, in CI, and in tests. |
 | Tests | Vitest | Fast unit tests for pure game/data logic. |
@@ -50,12 +50,17 @@ src/
     load.ts               # load + validate at startup
   game/
     types.ts              # Category, Word, Bubble, GameState
+    constants.ts          # shared tuning values + radius rule
+    random.ts             # seeded PRNG (mulberry32)
     createGame.ts         # initial 400-bubble state
     merge.ts              # merge / reject logic
+    progress.ts           # pure HUD-facing selectors
     win.ts                # completion detection
   physics/
-    world.ts              # simulation step
-    spatialHash.ts        # neighbour grid
+    config.ts             # tunable physics values + defaults
+    bounds.ts             # world bounds from the initial board
+    solver.ts             # Voronoi/Gabriel constraint solver
+    world.ts              # solver targets, drag, merge feedback
   render/
     camera.ts             # pan / zoom / center
     renderer.ts           # canvas draw loop
@@ -64,6 +69,7 @@ src/
     pointer.ts            # drag, double-click, background pan, wheel zoom
   ui/
     hud.ts                # top bar, counters, buttons
+    tuning.ts             # dev-only live physics sliders (?tune)
     modal.ts              # label/color dialog
     confirm.ts            # confirmation dialog
     winScreen.ts          # completion overlay
@@ -131,10 +137,11 @@ Suggested critical path: **M0 → M1 → M2 → M3 → M4 → M5 → M6**. M1 an
 - [ ] Link to `specs.md`, `categories.md`, and this plan.
 - **Acceptance:** A new contributor can start the dev server using only the README.
 
-### T0.5 Decide and document the game constants
-- [ ] Define constants in one module (e.g. `src/game/constants.ts`): base bubble radius, max words per category (20), category count (20), physics timestep, damping, zoom limits, merge overlap threshold.
-- [ ] Document the radius rule: area proportional to word count (`r = baseRadius * sqrt(count)`), so merging preserves total area.
+### T0.5 Decide and document the game constants — done
+- [x] Define constants in one module (`src/game/constants.ts`): base bubble radius, max words per category (20), category count (20), physics timestep, damping, zoom limits, merge overlap threshold.
+- [x] Document the radius rule: area proportional to word count (`r = baseRadius * sqrt(count)`), so merging preserves total area.
 - **Acceptance:** No magic numbers scattered through the code; constants are imported.
+- Note: physics/zoom values are initial defaults and may be tuned in M3.
 
 ---
 
@@ -207,109 +214,113 @@ categories:
 
 ## M2 — Core game rules
 
-### T2.1 Define domain types
-- [ ] `src/game/types.ts`:
+### T2.1 Define domain types — done
+- [x] `src/game/types.ts`:
   - `Word` (id, text, categoryId)
   - `Bubble` (id, categoryId, wordIds, position, velocity, radius, label, hue, revealed)
-  - `GameState` (bubbles, mistakes, enabledCategories, status, startedAt)
-- [ ] Keep rendering-only fields out of the domain types where practical.
+  - `GameState` (bubbles, words, mistakes, enabledCategories, status, startedAt)
+- [x] Keep rendering-only fields out of the domain types where practical.
 - **Acceptance:** Types compile under `strict` settings; no `any` in the domain layer.
+- Note: `GameState.words` is a `Map<string, Word>` so bubbles can store ids only.
 
-### T2.2 Create the initial game state
-- [ ] `src/game/createGame.ts` builds 400 single-word bubbles from the enabled categories.
-- [ ] Assign each bubble a stable id and a starting position (random or seeded).
-- [ ] Keep category ids on bubbles but never render them until revealed.
-- [ ] Support an optional seed for reproducible tests.
+### T2.2 Create the initial game state — done
+- [x] `src/game/createGame.ts` builds 400 single-word bubbles from the enabled categories.
+- [x] Assign each bubble a stable id (`bubble-word-<categoryId>-<index>`) and a golden-angle spiral position with seeded jitter.
+- [x] Keep category ids on bubbles but never render them until revealed.
+- [x] Support an optional seed for reproducible tests (`mulberry32`).
 - **Acceptance:** A test asserts 400 bubbles, 20 categories, 20 words per category, and no shared word ids.
 
-### T2.3 Implement merge logic
-- [ ] `src/game/merge.ts` exports `tryMerge(state, a, b)`.
-- [ ] Same category:
-  - Combine word ids.
+### T2.3 Implement merge logic — done
+- [x] `src/game/merge.ts` exports `tryMerge(state, aId, bId)`.
+- [x] Same category:
+  - Combine word ids (survivor's first, then absorbed).
   - New radius = `sqrt(a.radius² + b.radius²)` (area preserved).
   - New position = area-weighted centroid.
-  - New velocity = momentum-weighted average.
+  - New velocity = momentum-weighted average (mass ∝ area).
   - Remove the absorbed bubble.
-- [ ] Different category:
+- [x] Different category:
   - Do not merge.
   - Increment `mistakes` by 1.
   - Return a rejection result so the physics layer can vibrate/separate the bubbles.
-- [ ] Guard against merging a bubble with itself or with an already-removed bubble.
+- [x] Guard against merging a bubble with itself or with an already-removed bubble.
 - **Acceptance:** Unit tests cover same-category merge, different-category rejection, radius/area preservation, and mistake counting.
+- Decisions: the first argument survives (so the dragged bubble stays under the pointer); the survivor inherits the absorbed bubble's label/hue/reveal state only when it has none of its own.
 
-### T2.4 Track progress and mistakes
-- [ ] Derive completed categories from bubbles with 20 words.
-- [ ] Expose `mistakes`, `completedCategories`, and `totalCategories` to the HUD.
-- [ ] Decide whether mistakes count per failed drop or per overlapping pair; document the choice. **Default: one mistake per failed drop.**
+### T2.4 Track progress and mistakes — done
+- [x] Derive completed categories from a single bubble containing every word in the category.
+- [x] Expose `mistakes`, `completedCategories`, and `totalCategories` (plus word counts) via `getProgress` in `src/game/progress.ts`.
+- [x] Mistakes count once per rejected `tryMerge` call. The input layer must call it once per failed drop, not once per overlapping pair.
 - **Acceptance:** HUD-facing selectors are pure and unit-tested.
 
-### T2.5 Implement win detection
-- [ ] `src/game/win.ts` returns true when all 20 enabled categories have a full 20-word bubble.
-- [ ] Set `GameState.status` to `won` exactly once.
-- [ ] Define the win screen content (see T4.6).
+### T2.5 Implement win detection — done (detection)
+- [x] `src/game/win.ts` returns true when all enabled categories have a full bubble.
+- [x] Set `GameState.status` to `won` exactly once; `checkWin` returns true only on the transition.
+- [ ] Define the win screen content (moved to T4.6).
 - **Acceptance:** A test builds a nearly-complete state and asserts the transition; a second call does not re-trigger.
 
-### T2.6 Add core unit tests
-- [ ] `tests/merge.test.ts` and `tests/game.test.ts`.
-- [ ] Cover: initial state, merge chains, rejection, mistakes, completion, win.
-- **Acceptance:** `npm run test` passes.
+### T2.6 Add core unit tests — done
+- [x] `tests/merge.test.ts` and `tests/game.test.ts`.
+- [x] Cover: initial state, seeded determinism, merge chains, rejection, mistakes, completion, win.
+- **Acceptance:** `npm run test` passes (34 tests across 3 files).
 
 ---
 
 ## M3 — Physics, rendering, and dragging
 
-### T3.1 Canvas and camera
-- [ ] Add a full-viewport `<canvas>` behind the HUD.
-- [ ] Handle device pixel ratio and window resize.
-- [ ] `src/render/camera.ts`: world ↔ screen transforms, pan, zoom, clamp.
-- [ ] Background drag pans the camera; mouse wheel zooms around the cursor.
-- [ ] `Center` snaps the camera to the bounds of all bubbles (see T5.1).
+### T3.1 Canvas and camera — done
+- [x] Add a full-viewport `<canvas>` behind the HUD.
+- [x] Handle device pixel ratio and window resize.
+- [x] `src/render/camera.ts`: world ↔ screen transforms, pan, zoom, clamp.
+- [x] Background drag pans the camera; mouse wheel zooms around the cursor.
+- [x] `Center` snaps the camera to the bounds of all bubbles (minimal HUD button; full HUD in M4).
 - **Acceptance:** Panning and zooming feel smooth; resizing does not distort bubbles.
 
-### T3.2 Bubble rendering
-- [ ] Draw each bubble as a circle with a thick black border (spec: thick borders; HUD uses 2px).
-- [ ] Fill: neutral grey by default; if the player chose a hue, use that hue.
-- [ ] Saturation increases with word count: `saturation = 10% + 80% * (count / 20)`.
-- [ ] Text is black.
-- [ ] Draw hover, drag, hint, search, and invalid-merge states distinctly.
-- [ ] Only draw bubbles intersecting the viewport.
+### T3.2 Bubble rendering — done
+- [x] Draw each bubble as a circle with a thick black border (screen-space 2.5px).
+- [x] Fill: neutral grey by default; if the player chose a hue, use that hue.
+- [x] Saturation increases with word count: `saturation = 10% + 80% * (count / 20)`.
+- [x] Text is black.
+- [x] Draw hover, drag, hint, search, and invalid-merge states distinctly (hint/search sets are ready for M5; invalid uses the vibration ring).
+- [x] Only draw bubbles intersecting the viewport.
 - **Acceptance:** A single-word bubble is grey; a full bubble is strongly saturated; text remains readable.
 
-### T3.3 Text layout inside bubbles
-- [ ] `src/render/textLayout.ts`: wrap words to the circle's inner width, shrink font to fit, center vertically.
-- [ ] Cache layout per bubble; invalidate on merge or label change.
-- [ ] Decide the fallback for many words. **Default: show as many words as fit at the minimum font size, then `+N more`.**
+### T3.3 Text layout inside bubbles — done
+- [x] `src/render/textLayout.ts`: wrap words to the circle's inner width, shrink font to fit, center vertically.
+- [x] Cache layout per bubble; invalidate on merge (word count/radius change). Labels are drawn separately, so they do not invalidate the word layout.
+- [x] Decide the fallback for many words. **Default: show as many words as fit at the minimum font size, then `+N more`.**
 - **Acceptance:** 1-word, 2-word, and 20-word bubbles all render without clipping.
 
-### T3.4 Physics simulation
-- [ ] `src/physics/world.ts`: fixed-timestep loop with accumulator.
-- [ ] Repulsion when bubbles are closer than `r1 + r2 + padding`.
-- [ ] Weak cohesion/attraction so clusters stay compact as bubbles merge.
-- [ ] Damping and a maximum speed to keep the simulation stable.
-- [ ] `src/physics/spatialHash.ts` for neighbour queries.
-- [ ] Bubbles stay within a generous world bound (or wrap/soft walls; document the choice).
-- **Acceptance:** 400 bubbles settle without exploding or jittering; merging a pair does not launch neighbours.
+### T3.4 Physics simulation — done (Voronoi constraint solver)
+- [x] `src/physics/solver.ts`: position-based relaxation over the Voronoi-neighbour graph. Neighbours are the Gabriel subgraph of the Delaunay triangulation, which removes degenerate sliver edges.
+- [x] Every neighbour pair is a spring with rest length `r_i + r_j + targetGap`, so the packing tends toward a uniform lattice and interior holes close.
+- [x] The solver runs only when something changes (startup, drop, merge, rejection); a resting board is inert and never jitters.
+- [x] Solved positions are animated with exponential easing (`animationSpeed`), so movement is smooth rather than teleporting.
+- [x] Bubbles stay within a generous world bound.
+- [x] All feel-related values live in `src/physics/config.ts`; `?tune` opens live sliders and re-solves on change.
+- **Acceptance:** 400 bubbles solve with no overlaps and gaps inside the 2r–3r band; merging or dropping a bubble redistributes the board without jitter; interior holes shrink.
 
-### T3.5 Drag interaction
-- [ ] Pointer down on a bubble starts a drag; pointer move sets a target position.
-- [ ] The dragged bubble follows with a spring; other bubbles are pushed aside.
-- [ ] Pointer up ends the drag and checks for a merge target.
-- [ ] Background drag pans; wheel zooms; touch uses pointer events.
-- [ ] Double-click opens the label/color dialog without accidentally starting a drag.
-- **Acceptance:** Dragging is responsive; dropping on a same-category bubble merges; dropping on a different category rejects.
+### T3.5 Drag interaction — done
+- [x] Pointer down on a bubble starts a drag after a 4px threshold; pointer move sets a target position.
+- [x] The dragged bubble follows the pointer directly; the rest of the board is frozen so the target cannot drift away.
+- [x] Pointer up ends the drag, checks for an actual overlap, and either attempts a merge or redistributes the board.
+- [x] Both bubbles are highlighted while the dragged bubble overlaps another, so accidental merges are easy to avoid.
+- [x] Background drag pans; wheel zooms; touch uses pointer events.
+- [x] Double-click is detected without starting a drag; the dialog itself is wired in M4.
+- **Acceptance:** Dragging is responsive; dropping on a same-category bubble merges; dropping on a different category rejects; dropping near (but not on) a bubble does nothing.
 
-### T3.6 Merge and rejection feedback
-- [ ] On a successful merge, animate the new bubble briefly (scale/pulse).
-- [ ] On rejection, vibrate both bubbles and push them apart; flash the mistake counter.
-- [ ] Ensure the mistake counter updates exactly once per failed drop.
-- **Acceptance:** The feedback is visible and does not interfere with physics stability.
+### T3.6 Merge and rejection feedback — done
+- [x] On a successful merge, pulse the new bubble briefly (scale) and re-solve the board.
+- [x] On rejection, vibrate both bubbles, let the solver push them apart, and flash the mistake counter.
+- [x] Ensure the mistake counter updates exactly once per failed drop.
+- **Acceptance:** The feedback is visible and does not interfere with solver stability.
 
 ### T3.7 Performance pass
 - [ ] Profile with 400 bubbles at 60fps.
-- [ ] Avoid per-frame allocations in the hot loop.
-- [ ] Reuse text-layout results; skip off-screen work.
-- [ ] Consider `requestAnimationFrame` throttling when the tab is hidden.
-- **Acceptance:** Steady 60fps on a mid-range laptop; no memory growth over a few minutes.
+- [x] Avoid per-frame allocations in the hot loop (reused solver buffers, cached text layouts).
+- [x] Reuse text-layout results; skip off-screen work.
+- [x] Consider `requestAnimationFrame` throttling when the tab is hidden (rAF pauses; clock resets on visibility change).
+- [x] The solver runs only on change; a 400-bubble solve takes a few milliseconds.
+- **Acceptance:** Steady 60fps on a mid-range laptop; no memory growth over a few minutes. **Not yet profiled in a browser.**
 
 ---
 

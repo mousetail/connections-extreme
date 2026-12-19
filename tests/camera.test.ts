@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest'
+import type { Bubble } from '../src/game/types.ts'
+import { Camera } from '../src/render/camera.ts'
+
+const bounds = { minX: -1000, minY: -1000, maxX: 1000, maxY: 1000 }
+
+function makeCamera(width = 800, height = 600): Camera {
+  const camera = new Camera(bounds)
+  camera.setViewport(width, height)
+  return camera
+}
+
+function makeBubble(x: number, y: number, radius = 20): Bubble {
+  return {
+    id: `bubble-${x}-${y}`,
+    categoryId: 'category',
+    wordIds: ['word'],
+    position: { x, y },
+    radius,
+    label: null,
+    hue: null,
+    revealed: false,
+  }
+}
+
+describe('Camera', () => {
+  it('round-trips world and screen coordinates', () => {
+    const camera = makeCamera()
+    camera.x = 100
+    camera.y = -50
+    camera.zoom = 2
+
+    const world = { x: 130, y: -20 }
+    const screen = camera.worldToScreen(world)
+    const back = camera.screenToWorld(screen)
+
+    expect(back.x).toBeCloseTo(world.x)
+    expect(back.y).toBeCloseTo(world.y)
+  })
+
+  it('keeps the world point under the cursor fixed while zooming', () => {
+    const camera = makeCamera()
+    camera.x = 10
+    camera.y = 20
+    camera.zoom = 1
+
+    const cursor = { x: 200, y: 150 }
+    const before = camera.screenToWorld(cursor)
+
+    camera.zoomAt(cursor.x, cursor.y, 2)
+
+    const after = camera.screenToWorld(cursor)
+    expect(after.x).toBeCloseTo(before.x)
+    expect(after.y).toBeCloseTo(before.y)
+    expect(camera.zoom).toBeCloseTo(2)
+  })
+
+  it('fits and centres the view on all bubbles', () => {
+    const camera = makeCamera(800, 600)
+
+    camera.fitToBubbles([makeBubble(-100, -50), makeBubble(100, 50)], 0)
+
+    expect(camera.x).toBeCloseTo(0)
+    expect(camera.y).toBeCloseTo(0)
+    // Bounds are 240 x 140, so width is the limiting dimension.
+    expect(camera.zoom).toBeCloseTo(800 / 240)
+  })
+
+  it('pans opposite to the pointer delta', () => {
+    const camera = makeCamera()
+    camera.x = 0
+    camera.y = 0
+    camera.zoom = 2
+
+    camera.panByScreenDelta(100, 50)
+
+    expect(camera.x).toBeCloseTo(-50)
+    expect(camera.y).toBeCloseTo(-25)
+  })
+
+  it('clamps the camera to the world bounds', () => {
+    const camera = makeCamera(800, 600)
+    camera.zoom = 1
+    camera.x = 5000
+    camera.y = -5000
+
+    camera.panByScreenDelta(0, 0)
+
+    expect(camera.x).toBeCloseTo(600)
+    expect(camera.y).toBeCloseTo(-700)
+  })
+})

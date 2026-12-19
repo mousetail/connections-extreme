@@ -1,0 +1,56 @@
+/**
+ * Domain types for the core game model.
+ *
+ * These types describe game rules only. Rendering and physics-specific state
+ * (camera, animation timers, spatial indexes) belongs in the layers above.
+ */
+
+/** A single word that can be placed in a bubble. */
+export interface Word {
+  id: string
+  text: string
+  categoryId: string
+}
+
+export interface Vec2 {
+  x: number
+  y: number
+}
+
+/** A category that is active in the current game. */
+export interface Category {
+  id: string
+  name: string
+}
+
+/**
+ * A draggable group of one or more words.
+ *
+ * `categoryId` is part of the model but must never be shown to the player
+ * until the bubble is complete and `revealed` is set.
+ */
+export interface Bubble {
+  id: string
+  categoryId: string
+  wordIds: string[]
+  position: Vec2
+  radius: number
+  /** Player-chosen label, or `null` when the bubble is unlabelled. */
+  label: string | null
+  /** Player-chosen hue in degrees, or `null` for the default grey. */
+  hue: number | null
+  /** Whether the category name has been revealed. */
+  revealed: boolean
+}
+
+export type GameStatus = 'playing' | 'won'
+
+export interface GameState {
+  bubbles: Bubble[]
+  words: Map<string, Word>
+  mistakes: number
+  enabledCategories: Category[]
+  status: GameStatus
+  /** Epoch milliseconds when the game started. */
+  startedAt: number
+}

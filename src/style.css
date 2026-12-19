@@ -23,30 +23,167 @@ body,
 
 body {
   margin: 0;
+  overflow: hidden;
+  background: #fff;
 }
 
-.shell {
-  display: grid;
-  place-content: center;
-  gap: 0.5rem;
+.game-canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
   height: 100%;
-  padding: 2rem;
-  text-align: center;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
 }
 
-.shell h1 {
-  margin: 0;
-  font-size: clamp(2rem, 6vw, 4rem);
-  letter-spacing: -0.04em;
+.game-canvas.dragging,
+.game-canvas.panning {
+  cursor: grabbing;
 }
 
-.shell p {
-  margin: 0;
+.hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: #000;
 }
 
-code {
-  padding: 0.1em 0.35em;
+.hud-bar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 12px;
+  background: #fff;
   border: 2px solid #000;
+}
+
+.hud-title {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.hud-stat {
+  padding: 0 4px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.hud-stat strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-button {
+  pointer-events: auto;
+  padding: 4px 10px;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.hud-button:hover,
+.hud-button:focus-visible {
+  background: #000;
+  color: #fff;
+}
+
+.hud-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  padding: 6px 10px;
+  background: #fff;
+  border: 2px solid #000;
+  font-size: 12px;
+}
+
+.hud-win {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 24px 36px;
+  background: #fff;
+  border: 2px solid #000;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.hud-stat.flash {
+  animation: hud-flash 0.3s ease-out;
+}
+
+@keyframes hud-flash {
+  50% {
+    background: #000;
+    color: #fff;
+  }
+}
+
+.fatal {
+  margin: 0;
+  padding: 24px;
+  white-space: pre-wrap;
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.9em;
+  font-size: 13px;
+  color: #000;
+  background: #fff;
+}
+
+.tuning {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  width: 260px;
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  padding: 10px;
+  background: #fff;
+  border: 2px solid #000;
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+.tuning-title {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.tuning-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  margin-bottom: 8px;
+}
+
+.tuning-row input {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.tuning-row output {
+  font-variant-numeric: tabular-nums;
+}
+
+.tuning-reset {
+  width: 100%;
+  padding: 4px 10px;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tuning-reset:hover {
+  background: #000;
+  color: #fff;
 }

@@ -1,0 +1,321 @@
+import { describe, expect, it } from 'vitest'
+import type { CategoryConfig } from '../src/data/schema.ts'
+import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
+import { createGame } from '../src/game/createGame.ts'
+import type { Bubble, GameState, Word } from '../src/game/types.ts'
+import { PhysicsWorld } from '../src/physics/world.ts'
+
+const MIN_GAP = 2 * BASE_BUBBLE_RADIUS
+const MAX_GAP = 3 * BASE_BUBBLE_RADIUS
+
+function makeBubble(
+  id: string,
+  categoryId: string,
+  x: number,
+  y: number,
+  wordCount = 1,
+): Bubble {
+  return {
+    id,
+    categoryId,
+    wordIds: Array.from(
+      { length: wordCount },
+      (_, index) => `${id}-word-${index}`,
+    ),
+    position: { x, y },
+    radius: BASE_BUBBLE_RADIUS * Math.sqrt(wordCount),
+    label: null,
+    hue: null,
+    revealed: false,
+  }
+}
+
+function makeState(bubbles: Bubble[]): GameState {
+  const words = new Map<string, Word>()
+
+  for (const bubble of bubbles) {
+    for (const wordId of bubble.wordIds) {
+      words.set(wordId, {
+        id: wordId,
+        text: wordId,
+        categoryId: bubble.categoryId,
+      })
+    }
+  }
+
+  return {
+    bubbles,
+    words,
+    mistakes: 0,
+    enabledCategories: [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ],
+    status: 'playing',
+    startedAt: 0,
+  }
+}
+
+function distance(a: Bubble, b: Bubble): number {
+  return Math.hypot(
+    b.position.x - a.position.x,
+    b.position.y - a.position.y,
+  )
+}
+
+function gap(a: Bubble, b: Bubble): number {
+  return distance(a, b) - a.radius - b.radius
+}
+
+describe('PhysicsWorld', () => {
+  it('starts at rest and does not move without a change', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 200, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    const before = {
+      ax: a.position.x,
+      ay: a.position.y,
+      bx: b.position.x,
+      by: b.position.y,
+    }
+
+    for (let step = 0; step < 60; step += 1) {
+      world.step(world.config.timestep)
+    }
+
+    expect(a.position.x).toBeCloseTo(before.ax)
+    expect(a.position.y).toBeCloseTo(before.ay)
+    expect(b.position.x).toBeCloseTo(before.bx)
+    expect(b.position.y).toBeCloseTo(before.by)
+  })
+
+  it('separates overlapping bubbles at startup', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 10, 0)
+    new PhysicsWorld(makeState([a, b]))
+
+    expect(gap(a, b)).toBeGreaterThanOrEqual(MIN_GAP - 2)
+    expect(gap(a, b)).toBeLessThanOrEqual(MAX_GAP + 2)
+  })
+
+  it('attracts bubbles that are farther apart than the preferred gap', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 150, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    a.position.x = -100
+    b.position.x = 100
+    const initial = distance(a, b)
+
+    world.resolve()
+    for (let step = 0; step < 120; step += 1) {
+      world.step(world.config.timestep)
+    }
+
+    expect(distance(a, b)).toBeLessThan(initial)
+    expect(gap(a, b)).toBeGreaterThanOrEqual(MIN_GAP - 2)
+    expect(gap(a, b)).toBeLessThanOrEqual(MAX_GAP + 2)
+  })
+
+  it('leaves bubbles inside the preferred gap band untouched', () => {
+    const rest = BASE_BUBBLE_RADIUS * 2 + 2.5 * BASE_BUBBLE_RADIUS
+    const a = makeBubble('a', 'a', -rest / 2, 0)
+    const b = makeBubble('b', 'a', rest / 2, 0)
+    new PhysicsWorld(makeState([a, b]))
+
+    expect(a.position.x).toBeCloseTo(-rest / 2)
+    expect(b.position.x).toBeCloseTo(rest / 2)
+  })
+
+  it('separates perfectly overlapping bubbles without NaN', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 0, 0)
+    new PhysicsWorld(makeState([a, b]))
+
+    expect(Number.isFinite(a.position.x)).toBe(true)
+    expect(Number.isFinite(b.position.x)).toBe(true)
+    expect(distance(a, b)).toBeGreaterThan(0)
+  })
+
+  it('snaps the dragged bubble to the pointer and freezes the rest', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 200, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    const frozen = { x: b.position.x, y: b.position.y }
+
+    world.startDrag(a.id, { x: 100, y: 0 })
+    world.step(world.config.timestep)
+
+    expect(a.position.x).toBeCloseTo(100)
+    expect(b.position.x).toBeCloseTo(frozen.x)
+    expect(b.position.y).toBeCloseTo(frozen.y)
+
+    world.endDrag()
+  })
+
+  it('animates smoothly toward the solved target instead of teleporting', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 10, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    a.position.x = -300
+    b.position.x = 300
+    world.resolve()
+
+    const start = distance(a, b)
+    world.step(world.config.timestep)
+    const afterOne = distance(a, b)
+    const target = 2 * BASE_BUBBLE_RADIUS + 2.5 * BASE_BUBBLE_RADIUS
+
+    expect(afterOne).toBeLessThan(start)
+    expect(afterOne).toBeGreaterThan(target)
+  })
+
+  it('finds the closest overlapping bubble', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 40, 0)
+    const c = makeBubble('c', 'a', 60, 0)
+    const world = new PhysicsWorld(makeState([a, b, c]))
+
+    // Force an overlap after the startup solve.
+    a.position = { x: 0, y: 0 }
+    b.position = { x: 40, y: 0 }
+    c.position = { x: 60, y: 0 }
+
+    expect(world.findOverlapTarget(a.id)).toBe(b.id)
+  })
+
+  it('returns no target when nothing overlaps', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 100, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    expect(world.findOverlapTarget(a.id)).toBeNull()
+  })
+
+  it('tracks overlapping bubbles for highlighting', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 40, 0)
+    const c = makeBubble('c', 'a', 200, 0)
+    const world = new PhysicsWorld(makeState([a, b, c]))
+
+    // Force an overlap after the startup solve.
+    a.position = { x: 0, y: 0 }
+    b.position = { x: 40, y: 0 }
+    c.position = { x: 200, y: 0 }
+
+    world.startDrag(a.id, { x: 0, y: 0 })
+
+    expect(world.getOverlapIds()).toEqual(new Set([a.id, b.id]))
+    world.endDrag()
+  })
+
+  it('vibrates and separates a rejected pair', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'b', 40, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    // Force an overlap after the startup solve.
+    b.position.x = a.position.x + 10
+    world.onReject(a.id, b.id)
+
+    expect(world.getEffect(a.id)?.vibration).toBeGreaterThan(0)
+    expect(world.getEffect(b.id)?.vibration).toBeGreaterThan(0)
+
+    for (let step = 0; step < 120; step += 1) {
+      world.step(world.config.timestep)
+    }
+
+    expect(distance(a, b)).toBeGreaterThan(a.radius + b.radius)
+  })
+
+  it('sets a merge pulse effect', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const world = new PhysicsWorld(makeState([a]))
+
+    world.onMerge(a.id)
+
+    expect(world.getEffect(a.id)?.pulse).toBeGreaterThan(0)
+  })
+
+  it('keeps bubbles inside the world bounds', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const world = new PhysicsWorld(makeState([a]))
+
+    a.position.x = 10000
+    world.resolve()
+
+    for (let step = 0; step < 120; step += 1) {
+      world.step(world.config.timestep)
+    }
+
+    expect(a.position.x).toBeLessThanOrEqual(
+      world.bounds.maxX - a.radius + 0.001,
+    )
+  })
+
+  it('solves a full 400-bubble board without NaN and within bounds', () => {
+    const categories: CategoryConfig[] = Array.from(
+      { length: 20 },
+      (_, categoryIndex) => ({
+        id: `category-${categoryIndex}`,
+        name: `Category ${categoryIndex}`,
+        enabled: true,
+        items: Array.from(
+          { length: 20 },
+          (_, itemIndex) => `item-${categoryIndex}-${itemIndex}`,
+        ),
+      }),
+    )
+
+    const state = createGame({ categories, seed: 1 })
+    const world = new PhysicsWorld(state)
+
+    for (let step = 0; step < 60; step += 1) {
+      world.step(world.config.timestep)
+    }
+
+    for (const bubble of state.bubbles) {
+      expect(Number.isFinite(bubble.position.x)).toBe(true)
+      expect(Number.isFinite(bubble.position.y)).toBe(true)
+      expect(bubble.position.x).toBeGreaterThanOrEqual(
+        world.bounds.minX + bubble.radius - 0.001,
+      )
+      expect(bubble.position.x).toBeLessThanOrEqual(
+        world.bounds.maxX - bubble.radius + 0.001,
+      )
+      expect(bubble.position.y).toBeGreaterThanOrEqual(
+        world.bounds.minY + bubble.radius - 0.001,
+      )
+      expect(bubble.position.y).toBeLessThanOrEqual(
+        world.bounds.maxY - bubble.radius + 0.001,
+      )
+    }
+  })
+
+  it('produces the same solved board for the same input', () => {
+    const categories: CategoryConfig[] = Array.from(
+      { length: 4 },
+      (_, categoryIndex) => ({
+        id: `category-${categoryIndex}`,
+        name: `Category ${categoryIndex}`,
+        enabled: true,
+        items: Array.from(
+          { length: 4 },
+          (_, itemIndex) => `item-${categoryIndex}-${itemIndex}`,
+        ),
+      }),
+    )
+
+    const first = createGame({ categories, seed: 9 })
+    const second = createGame({ categories, seed: 9 })
+    new PhysicsWorld(first)
+    new PhysicsWorld(second)
+
+    expect(first.bubbles.map((bubble) => bubble.position)).toEqual(
+      second.bubbles.map((bubble) => bubble.position),
+    )
+  })
+})

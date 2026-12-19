@@ -109,16 +109,17 @@ Suggested critical path: **M0 → M1 → M2 → M3 → M4 → M5 → M6**. M1 an
 - [x] Set `package.json` name to `20x20` and the page title to `20 by 20`.
 - [x] Verify `npm run build` succeeds.
 
-### T0.2 Add development tooling
-- [ ] Add `yaml` as a runtime dependency.
-- [ ] Add `vitest` and `tsx` as dev dependencies.
-- [ ] Add scripts:
+### T0.2 Add development tooling — done
+- [x] Add `yaml` as a runtime dependency.
+- [x] Add `vitest`, `tsx`, and `@types/node` as dev dependencies.
+- [x] Add scripts:
   - `npm run test` → `vitest run`
   - `npm run test:watch` → `vitest`
   - `npm run validate:categories` → `tsx scripts/validate-categories.ts`
   - `npm run typecheck` → `tsc --noEmit`
-- [ ] Add a minimal `vitest.config.ts` if needed.
-- **Acceptance:** `npm run test`, `npm run typecheck`, and `npm run build` all pass on the empty scaffold.
+  - `npm run prebuild` → runs category validation before every build
+- [x] No `vitest.config.ts` needed; Vitest uses the Vite defaults.
+- **Acceptance:** `npm run test`, `npm run typecheck`, and `npm run build` all pass.
 
 ### T0.3 Create the module skeleton
 - [ ] Create the folders and placeholder modules from the proposed layout.
@@ -139,8 +140,8 @@ Suggested critical path: **M0 → M1 → M2 → M3 → M4 → M5 → M6**. M1 an
 
 ## M1 — Data model and validation
 
-### T1.1 Define the YAML schema
-- [ ] Create `src/data/categories.yaml` with this shape:
+### T1.1 Define the YAML schema — done
+- [x] Create `src/data/categories.yaml` with this shape:
 
 ```yaml
 categories:
@@ -152,48 +153,48 @@ categories:
       - Mount Rushmore
 ```
 
-- [ ] Document the schema in a comment at the top of the file.
+- [x] Document the schema in a comment at the top of the file.
 - **Acceptance:** The file parses with the `yaml` package and matches the TypeScript types.
 
-### T1.2 Convert `categories.md` to YAML
-- [ ] Transcribe every category and item from [categories.md](./categories.md).
-- [ ] Preserve the original spelling for now; content cleanup is T1.7.
-- [ ] Keep incomplete categories in the file with `enabled: false`.
+### T1.2 Convert `categories.md` to YAML — done
+- [x] Transcribe every category and item from [categories.md](./categories.md).
+- [x] Preserve the original spelling for now; content cleanup is T1.7.
+- [x] Keep incomplete categories in the file with `enabled: false`.
 - **Acceptance:** The YAML contains all 26 source categories; no items are silently dropped.
 
-### T1.3 Implement the loader
-- [ ] `src/data/schema.ts`: TypeScript types for `CategoryConfig` and `CategoriesFile`.
-- [ ] `src/data/load.ts`: import the YAML with Vite's `?raw` suffix and parse it with `yaml`.
-- [ ] Throw a readable error if parsing fails.
+### T1.3 Implement the loader — done
+- [x] `src/data/schema.ts`: TypeScript types for `CategoryConfig` and `CategoriesFile`.
+- [x] `src/data/load.ts`: import the YAML with Vite's `?raw` suffix and parse it with `yaml`.
+- [x] Throw a readable error if parsing fails.
 - **Acceptance:** A unit test can load the real YAML and get 26 categories.
 
-### T1.4 Implement validation
-- [ ] `src/data/validate.ts` exports `validateCategories(file): ValidationResult`.
-- [ ] Rules for **enabled** categories:
+### T1.4 Implement validation — done
+- [x] `src/data/validate.ts` exports `validateCategories(file): ValidationResult`.
+- [x] Rules for **enabled** categories:
   - Exactly 20 enabled categories.
   - Each enabled category has exactly 20 items.
   - No item appears in more than one enabled category.
-- [ ] Additional integrity rules:
+- [x] Additional integrity rules:
   - Category `id` values are unique and non-empty.
   - Category `name` values are unique and non-empty.
   - Items are non-empty strings.
   - No duplicate items within a category.
-- [ ] Normalize before comparing: trim, collapse internal whitespace, Unicode `NFKC`, case-insensitive.
-- [ ] Return structured errors with category id and item where relevant; do not throw for ordinary validation failures.
+- [x] Normalize before comparing: trim, collapse internal whitespace, Unicode `NFKC`, case-insensitive.
+- [x] Return structured errors with category id and item where relevant; do not throw for ordinary validation failures.
 - **Acceptance:** Valid fixtures pass; each rule has at least one failing fixture.
 
-### T1.5 Add the validation CLI and tests
-- [ ] `scripts/validate-categories.ts` reads `src/data/categories.yaml`, validates it, prints a summary, and exits non-zero on failure.
-- [ ] `tests/data.test.ts` covers every validation rule.
-- [ ] Run validation automatically before `build` (e.g. `"prebuild": "npm run validate:categories"`).
+### T1.5 Add the validation CLI and tests — done
+- [x] `scripts/validate-categories.ts` reads `src/data/categories.yaml`, validates it, prints a summary, and exits non-zero on failure.
+- [x] `tests/data.test.ts` covers every validation rule.
+- [x] Run validation automatically before `build` (`"prebuild": "npm run validate:categories"`).
 - **Acceptance:** `npm run validate:categories` fails with a clear message when the enabled set is wrong; `npm run build` runs it first.
 
-### T1.6 Curate the enabled set
-- [ ] Choose exactly 20 enabled categories.
-- [ ] Current complete categories (20 items each): Monuments, Games, Blood on the Clocktower Characters, Holidays, Minerals, Organs, Important Documents, Trees, Toolbox Contents, Architectural Elements, Shapes, Geographic Elements, Emotions, Sports, Trades, Parts of a Ship, Obra Dinn Characters, 2026 Heads of State, Non-Human Body Parts, Roller Coaster Tycoon 2 Rides, Linux Distributions.
-- [ ] Incomplete categories: Train Companies (17), Classic Puzzles (19), Reptiles (18), D&D Ability Scores (18), Kitchen Appliances (17).
-- [ ] Recommended MVP: enable 20 of the 21 complete categories and disable one (for example, `2026-heads-of-state` is time-sensitive). Alternatively, complete the incomplete categories first.
-- [ ] Resolve the known overlap: `Maze` appears in both Classic Puzzles and Roller Coaster Tycoon 2 Rides. If both are enabled, rename one (e.g. `Hedge Maze`) or disable one.
+### T1.6 Curate the enabled set — done (initial set)
+- [x] Choose exactly 20 enabled categories.
+- [x] Current complete categories (20 items each): Monuments, Games, Blood on the Clocktower Characters, Holidays, Minerals, Organs, Important Documents, Trees, Toolbox Contents, Architectural Elements, Shapes, Geographic Elements, Emotions, Sports, Trades, Parts of a Ship, Obra Dinn Characters, 2026 Heads of State, Non-Human Body Parts, Roller Coaster Tycoon 2 Rides, Linux Distributions.
+- [x] Incomplete categories: Train Companies (17), Classic Puzzles (19), Reptiles (18), D&D Ability Scores (18), Kitchen Appliances (17).
+- [x] Initial set: enable the 20 complete categories except `heads-of-state-2026` (time-sensitive); keep the five incomplete categories disabled.
+- [x] Resolve the known overlap: `Maze` only appears in the disabled Classic Puzzles category, so it does not conflict with Roller Coaster Tycoon 2 Rides. Linux `Arch` was renamed to `Arch Linux` to avoid overlapping with the architectural `Arch`.
 - **Acceptance:** `npm run validate:categories` passes with exactly 20 enabled categories.
 
 ### T1.7 Content QA (can run in parallel with M2)

@@ -32,16 +32,19 @@ npm run dev                  # start the Vite dev server
 npm run build                # type-check and build for production
 npm run preview              # preview the production build
 npm run typecheck            # TypeScript only
-npm run test                 # run unit tests (once added)
-npm run validate:categories  # validate the YAML category config (once added)
+npm run test                 # run unit tests
+npm run test:watch           # run unit tests in watch mode
+npm run validate:categories  # validate the YAML category config
 ```
 
 ## Project layout
 
 ```text
-src/          application source
-public/       static assets
-specs.md      product specification
-categories.md original category content
-TASKS.md      milestone and task breakdown
+src/                     application source
+src/data/categories.yaml game category configuration
+scripts/                 development scripts
+public/                  static assets
+specs.md                 product specification
+categories.md            original category content
+TASKS.md                 milestone and task breakdown
 ```

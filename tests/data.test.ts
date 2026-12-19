@@ -1,0 +1,147 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { loadCategories } from '../src/data/load.ts'
+import { parseCategories, type CategoriesFile } from '../src/data/schema.ts'
+import { normalizeItem, validateCategories } from '../src/data/validate.ts'
+
+const realConfig = parseCategories(
+  readFileSync(new URL('../src/data/categories.yaml', import.meta.url), 'utf8'),
+)
+
+function makeCategory(
+  id: string,
+  items: string[],
+  enabled = true,
+): CategoriesFile['categories'][number] {
+  return { id, name: id, enabled, items }
+}
+
+function makeFile(
+  categories: CategoriesFile['categories'],
+): CategoriesFile {
+  return { categories }
+}
+
+function validFile(): CategoriesFile {
+  return makeFile(
+    Array.from({ length: 20 }, (_, categoryIndex) =>
+      makeCategory(
+        `category-${categoryIndex}`,
+        Array.from(
+          { length: 20 },
+          (_, itemIndex) => `item-${categoryIndex}-${itemIndex}`,
+        ),
+      ),
+    ),
+  )
+}
+
+function codes(file: CategoriesFile): string[] {
+  return validateCategories(file).issues.map((issue) => issue.code)
+}
+
+describe('real categories.yaml', () => {
+  it('parses and validates', () => {
+    const result = validateCategories(realConfig)
+
+    expect(result.issues).toEqual([])
+    expect(result.ok).toBe(true)
+    expect(result.enabledCount).toBe(20)
+    expect(result.enabledItemCount).toBe(400)
+  })
+})
+
+describe('loadCategories', () => {
+  it('loads the bundled YAML through the Vite raw import', () => {
+    const file = loadCategories()
+
+    expect(file.categories).toHaveLength(26)
+    expect(validateCategories(file).ok).toBe(true)
+  })
+})
+
+describe('validateCategories', () => {
+  it('accepts a valid file', () => {
+    expect(validateCategories(validFile()).ok).toBe(true)
+  })
+
+  it('rejects the wrong number of enabled categories', () => {
+    const file = validFile()
+    file.categories[0].enabled = false
+
+    expect(codes(file)).toContain('enabled-count')
+  })
+
+  it('rejects an enabled category with the wrong item count', () => {
+    const file = validFile()
+    file.categories[0].items.pop()
+
+    expect(codes(file)).toContain('item-count')
+  })
+
+  it('rejects duplicate items within a category', () => {
+    const file = validFile()
+    file.categories[0].items[1] = file.categories[0].items[0]
+
+    expect(codes(file)).toContain('item-duplicate')
+  })
+
+  it('rejects overlapping items across enabled categories', () => {
+    const file = validFile()
+    file.categories[1].items[0] = file.categories[0].items[0]
+
+    expect(codes(file)).toContain('item-overlap')
+  })
+
+  it('normalizes case and whitespace when checking overlap', () => {
+    const file = validFile()
+    file.categories[1].items[0] =
+      `  ${file.categories[0].items[0].toUpperCase()}  `
+
+    expect(codes(file)).toContain('item-overlap')
+  })
+
+  it('rejects empty items', () => {
+    const file = validFile()
+    file.categories[0].items[0] = '   '
+
+    expect(codes(file)).toContain('item-invalid')
+  })
+
+  it('rejects duplicate category ids', () => {
+    const file = validFile()
+    file.categories[1].id = file.categories[0].id
+
+    expect(codes(file)).toContain('category-id-duplicate')
+  })
+
+  it('rejects duplicate category names', () => {
+    const file = validFile()
+    file.categories[1].name = file.categories[0].name
+
+    expect(codes(file)).toContain('category-name-duplicate')
+  })
+
+  it('does not count disabled categories toward the enabled limit', () => {
+    const file = validFile()
+    file.categories.push(makeCategory('disabled', [], false))
+
+    expect(validateCategories(file).ok).toBe(true)
+  })
+
+  it('reports a missing categories array', () => {
+    const result = validateCategories({} as CategoriesFile)
+
+    expect(result.ok).toBe(false)
+    expect(result.issues.map((issue) => issue.code)).toContain(
+      'categories-missing',
+    )
+  })
+})
+
+describe('normalizeItem', () => {
+  it('trims, collapses whitespace, normalizes unicode, and lowercases', () => {
+    expect(normalizeItem('  Taj   Mahal  ')).toBe('taj mahal')
+    expect(normalizeItem('Tết')).toBe('tết')
+  })
+})

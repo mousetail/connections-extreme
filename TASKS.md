@@ -1,0 +1,484 @@
+# 20 by 20 — Implementation Plan
+
+Source specification: [specs.md](./specs.md)  
+Content source: [categories.md](./categories.md)
+
+This document breaks the specification into small, independently verifiable tasks. Tasks are grouped into milestones; each task lists its dependencies, the files it is expected to touch, and acceptance criteria. Checkboxes track progress.
+
+---
+
+## 1. Product summary
+
+A single-page browser game. The player starts with 400 word bubbles and must combine them into 20 hidden categories of 20 words each.
+
+Core loop:
+
+1. Drag a bubble onto another bubble.
+2. If both bubbles belong to the same category, they merge into one larger bubble.
+3. If they belong to different categories, the bubbles vibrate, separate, and the mistake counter increases by 1.
+4. Double-click a bubble to give it a label and a color.
+5. Fill all 20 categories to win.
+
+The category identity is hidden from the player until they either deduce it or reveal it from a full bubble's menu.
+
+---
+
+## 2. Technical decisions
+
+| Area | Decision | Rationale |
+| --- | --- | --- |
+| Build tool | Vite + TypeScript (`vanilla-ts`) | Already scaffolded; no UI framework needed for a canvas game. |
+| Rendering | Canvas 2D | 400 animated bubbles are cheaper to draw on a canvas than as DOM nodes. |
+| Physics | Small custom 2D circle simulation | The required behaviour (repulsion, cohesion, drag, merge) is simple; avoids a heavy physics dependency. |
+| Spatial queries | Uniform spatial hash grid | Keeps neighbour lookups near O(n) instead of O(n²). |
+| Config format | YAML parsed with the `yaml` package | Requested by the spec; easy to edit and review. |
+| Validation | Shared TypeScript module + CLI + unit tests | Same rules at startup, in CI, and in tests. |
+| Tests | Vitest | Fast unit tests for pure game/data logic. |
+| State | Plain TypeScript modules | No framework or global store required. |
+| Styling | Plain CSS with CSS variables | HUD is intentionally minimal: black/white, 2px black borders. |
+
+### Proposed source layout
+
+```text
+src/
+  main.ts                 # bootstrap, game loop, wiring
+  style.css               # global + HUD styles
+  data/
+    categories.yaml       # game content
+    schema.ts             # YAML types + parser
+    validate.ts           # validation rules
+    load.ts               # load + validate at startup
+  game/
+    types.ts              # Category, Word, Bubble, GameState
+    createGame.ts         # initial 400-bubble state
+    merge.ts              # merge / reject logic
+    win.ts                # completion detection
+  physics/
+    world.ts              # simulation step
+    spatialHash.ts        # neighbour grid
+  render/
+    camera.ts             # pan / zoom / center
+    renderer.ts           # canvas draw loop
+    textLayout.ts         # wrap + fit text inside bubbles
+  input/
+    pointer.ts            # drag, double-click, background pan, wheel zoom
+  ui/
+    hud.ts                # top bar, counters, buttons
+    modal.ts              # label/color dialog
+    confirm.ts            # confirmation dialog
+    winScreen.ts          # completion overlay
+  tools/
+    center.ts
+    shuffle.ts
+    sort.ts
+    hint.ts
+    search.ts
+    giveUp.ts
+scripts/
+  validate-categories.ts  # CLI wrapper around data/validate.ts
+tests/
+  data.test.ts
+  merge.test.ts
+  tools.test.ts
+```
+
+---
+
+## 3. Milestones
+
+| Milestone | Goal | Tasks |
+| --- | --- | --- |
+| M0 | Project foundation | T0.1–T0.5 |
+| M1 | Data model and validation | T1.1–T1.7 |
+| M2 | Core game rules | T2.1–T2.6 |
+| M3 | Physics, rendering, dragging | T3.1–T3.7 |
+| M4 | HUD and dialogs | T4.1–T4.6 |
+| M5 | Player tools | T5.1–T5.6 |
+| M6 | Polish, testing, release | T6.1–T6.5 |
+
+Suggested critical path: **M0 → M1 → M2 → M3 → M4 → M5 → M6**. M1 and M2 can overlap once the YAML schema is fixed. M4 can start once the game state API is stable. M5 depends on M3 (camera) and M4 (dialogs).
+
+---
+
+## M0 — Project foundation
+
+### T0.1 Initialize Vite + TypeScript — done
+- [x] Scaffold with `npm create vite@latest . -- --template vanilla-ts`.
+- [x] Use Node/npm from nvm (`.nvmrc` pins `26.8.2`).
+- [x] Remove the demo counter/assets and replace with a minimal app shell.
+- [x] Set `package.json` name to `20x20` and the page title to `20 by 20`.
+- [x] Verify `npm run build` succeeds.
+
+### T0.2 Add development tooling
+- [ ] Add `yaml` as a runtime dependency.
+- [ ] Add `vitest` and `tsx` as dev dependencies.
+- [ ] Add scripts:
+  - `npm run test` → `vitest run`
+  - `npm run test:watch` → `vitest`
+  - `npm run validate:categories` → `tsx scripts/validate-categories.ts`
+  - `npm run typecheck` → `tsc --noEmit`
+- [ ] Add a minimal `vitest.config.ts` if needed.
+- **Acceptance:** `npm run test`, `npm run typecheck`, and `npm run build` all pass on the empty scaffold.
+
+### T0.3 Create the module skeleton
+- [ ] Create the folders and placeholder modules from the proposed layout.
+- [ ] Keep `main.ts` as the only entry point; no game logic in it beyond wiring.
+- **Acceptance:** `npm run build` still passes; imports resolve.
+
+### T0.4 Document the developer workflow
+- [ ] Add a short `README.md`: prerequisites, `nvm use`, `npm install`, `npm run dev`, `npm run build`, `npm run test`, `npm run validate:categories`.
+- [ ] Link to `specs.md`, `categories.md`, and this plan.
+- **Acceptance:** A new contributor can start the dev server using only the README.
+
+### T0.5 Decide and document the game constants
+- [ ] Define constants in one module (e.g. `src/game/constants.ts`): base bubble radius, max words per category (20), category count (20), physics timestep, damping, zoom limits, merge overlap threshold.
+- [ ] Document the radius rule: area proportional to word count (`r = baseRadius * sqrt(count)`), so merging preserves total area.
+- **Acceptance:** No magic numbers scattered through the code; constants are imported.
+
+---
+
+## M1 — Data model and validation
+
+### T1.1 Define the YAML schema
+- [ ] Create `src/data/categories.yaml` with this shape:
+
+```yaml
+categories:
+  - id: monuments          # unique, kebab-case
+    name: Monuments        # display name
+    enabled: true          # exactly 20 enabled categories
+    items:                 # exactly 20 items when enabled
+      - Taj Mahal
+      - Mount Rushmore
+```
+
+- [ ] Document the schema in a comment at the top of the file.
+- **Acceptance:** The file parses with the `yaml` package and matches the TypeScript types.
+
+### T1.2 Convert `categories.md` to YAML
+- [ ] Transcribe every category and item from [categories.md](./categories.md).
+- [ ] Preserve the original spelling for now; content cleanup is T1.7.
+- [ ] Keep incomplete categories in the file with `enabled: false`.
+- **Acceptance:** The YAML contains all 26 source categories; no items are silently dropped.
+
+### T1.3 Implement the loader
+- [ ] `src/data/schema.ts`: TypeScript types for `CategoryConfig` and `CategoriesFile`.
+- [ ] `src/data/load.ts`: import the YAML with Vite's `?raw` suffix and parse it with `yaml`.
+- [ ] Throw a readable error if parsing fails.
+- **Acceptance:** A unit test can load the real YAML and get 26 categories.
+
+### T1.4 Implement validation
+- [ ] `src/data/validate.ts` exports `validateCategories(file): ValidationResult`.
+- [ ] Rules for **enabled** categories:
+  - Exactly 20 enabled categories.
+  - Each enabled category has exactly 20 items.
+  - No item appears in more than one enabled category.
+- [ ] Additional integrity rules:
+  - Category `id` values are unique and non-empty.
+  - Category `name` values are unique and non-empty.
+  - Items are non-empty strings.
+  - No duplicate items within a category.
+- [ ] Normalize before comparing: trim, collapse internal whitespace, Unicode `NFKC`, case-insensitive.
+- [ ] Return structured errors with category id and item where relevant; do not throw for ordinary validation failures.
+- **Acceptance:** Valid fixtures pass; each rule has at least one failing fixture.
+
+### T1.5 Add the validation CLI and tests
+- [ ] `scripts/validate-categories.ts` reads `src/data/categories.yaml`, validates it, prints a summary, and exits non-zero on failure.
+- [ ] `tests/data.test.ts` covers every validation rule.
+- [ ] Run validation automatically before `build` (e.g. `"prebuild": "npm run validate:categories"`).
+- **Acceptance:** `npm run validate:categories` fails with a clear message when the enabled set is wrong; `npm run build` runs it first.
+
+### T1.6 Curate the enabled set
+- [ ] Choose exactly 20 enabled categories.
+- [ ] Current complete categories (20 items each): Monuments, Games, Blood on the Clocktower Characters, Holidays, Minerals, Organs, Important Documents, Trees, Toolbox Contents, Architectural Elements, Shapes, Geographic Elements, Emotions, Sports, Trades, Parts of a Ship, Obra Dinn Characters, 2026 Heads of State, Non-Human Body Parts, Roller Coaster Tycoon 2 Rides, Linux Distributions.
+- [ ] Incomplete categories: Train Companies (17), Classic Puzzles (19), Reptiles (18), D&D Ability Scores (18), Kitchen Appliances (17).
+- [ ] Recommended MVP: enable 20 of the 21 complete categories and disable one (for example, `2026-heads-of-state` is time-sensitive). Alternatively, complete the incomplete categories first.
+- [ ] Resolve the known overlap: `Maze` appears in both Classic Puzzles and Roller Coaster Tycoon 2 Rides. If both are enabled, rename one (e.g. `Hedge Maze`) or disable one.
+- **Acceptance:** `npm run validate:categories` passes with exactly 20 enabled categories.
+
+### T1.7 Content QA (can run in parallel with M2)
+- [ ] Fix obvious spelling errors in enabled categories (examples: `Colloseum` → `Colosseum`, `Partheon` → `Parthenon`, `Arc de Triompth` → `Arc de Triomphe`, `Buckingham Palice` → `Buckingham Palace`, `Machu Pichu` → `Machu Picchu`, `Chicken Itza` → `Chichén Itzá`, `Chrismas` → `Christmas`, `Divali` → `Diwali`, `Pentacost` → `Pentecost`, `Gipsum` → `Gypsum`, `Gall Blader` → `Gall Bladder`, `Residancy` → `Residency`, `Plataea` → `Plateau`, `Atol` → `Atoll`, `Kabardi` → `Kabaddi`, `Annaconda` → `Anaconda`, `Chamelon` → `Chameleon`, `Caymon` → `Caiman`).
+- [ ] Verify factual accuracy of time-sensitive categories (heads of state, Linux distributions, game titles).
+- [ ] Decide whether to keep or replace questionable entries (e.g. `Plasma` and `Flatpak` are not Linux distributions; `Andy Burnham` is not a head of state).
+- **Acceptance:** Enabled categories read cleanly and contain no duplicates or factual howlers.
+
+---
+
+## M2 — Core game rules
+
+### T2.1 Define domain types
+- [ ] `src/game/types.ts`:
+  - `Word` (id, text, categoryId)
+  - `Bubble` (id, categoryId, wordIds, position, velocity, radius, label, hue, revealed)
+  - `GameState` (bubbles, mistakes, enabledCategories, status, startedAt)
+- [ ] Keep rendering-only fields out of the domain types where practical.
+- **Acceptance:** Types compile under `strict` settings; no `any` in the domain layer.
+
+### T2.2 Create the initial game state
+- [ ] `src/game/createGame.ts` builds 400 single-word bubbles from the enabled categories.
+- [ ] Assign each bubble a stable id and a starting position (random or seeded).
+- [ ] Keep category ids on bubbles but never render them until revealed.
+- [ ] Support an optional seed for reproducible tests.
+- **Acceptance:** A test asserts 400 bubbles, 20 categories, 20 words per category, and no shared word ids.
+
+### T2.3 Implement merge logic
+- [ ] `src/game/merge.ts` exports `tryMerge(state, a, b)`.
+- [ ] Same category:
+  - Combine word ids.
+  - New radius = `sqrt(a.radius² + b.radius²)` (area preserved).
+  - New position = area-weighted centroid.
+  - New velocity = momentum-weighted average.
+  - Remove the absorbed bubble.
+- [ ] Different category:
+  - Do not merge.
+  - Increment `mistakes` by 1.
+  - Return a rejection result so the physics layer can vibrate/separate the bubbles.
+- [ ] Guard against merging a bubble with itself or with an already-removed bubble.
+- **Acceptance:** Unit tests cover same-category merge, different-category rejection, radius/area preservation, and mistake counting.
+
+### T2.4 Track progress and mistakes
+- [ ] Derive completed categories from bubbles with 20 words.
+- [ ] Expose `mistakes`, `completedCategories`, and `totalCategories` to the HUD.
+- [ ] Decide whether mistakes count per failed drop or per overlapping pair; document the choice. **Default: one mistake per failed drop.**
+- **Acceptance:** HUD-facing selectors are pure and unit-tested.
+
+### T2.5 Implement win detection
+- [ ] `src/game/win.ts` returns true when all 20 enabled categories have a full 20-word bubble.
+- [ ] Set `GameState.status` to `won` exactly once.
+- [ ] Define the win screen content (see T4.6).
+- **Acceptance:** A test builds a nearly-complete state and asserts the transition; a second call does not re-trigger.
+
+### T2.6 Add core unit tests
+- [ ] `tests/merge.test.ts` and `tests/game.test.ts`.
+- [ ] Cover: initial state, merge chains, rejection, mistakes, completion, win.
+- **Acceptance:** `npm run test` passes.
+
+---
+
+## M3 — Physics, rendering, and dragging
+
+### T3.1 Canvas and camera
+- [ ] Add a full-viewport `<canvas>` behind the HUD.
+- [ ] Handle device pixel ratio and window resize.
+- [ ] `src/render/camera.ts`: world ↔ screen transforms, pan, zoom, clamp.
+- [ ] Background drag pans the camera; mouse wheel zooms around the cursor.
+- [ ] `Center` snaps the camera to the bounds of all bubbles (see T5.1).
+- **Acceptance:** Panning and zooming feel smooth; resizing does not distort bubbles.
+
+### T3.2 Bubble rendering
+- [ ] Draw each bubble as a circle with a thick black border (spec: thick borders; HUD uses 2px).
+- [ ] Fill: neutral grey by default; if the player chose a hue, use that hue.
+- [ ] Saturation increases with word count: `saturation = 10% + 80% * (count / 20)`.
+- [ ] Text is black.
+- [ ] Draw hover, drag, hint, search, and invalid-merge states distinctly.
+- [ ] Only draw bubbles intersecting the viewport.
+- **Acceptance:** A single-word bubble is grey; a full bubble is strongly saturated; text remains readable.
+
+### T3.3 Text layout inside bubbles
+- [ ] `src/render/textLayout.ts`: wrap words to the circle's inner width, shrink font to fit, center vertically.
+- [ ] Cache layout per bubble; invalidate on merge or label change.
+- [ ] Decide the fallback for many words. **Default: show as many words as fit at the minimum font size, then `+N more`.**
+- **Acceptance:** 1-word, 2-word, and 20-word bubbles all render without clipping.
+
+### T3.4 Physics simulation
+- [ ] `src/physics/world.ts`: fixed-timestep loop with accumulator.
+- [ ] Repulsion when bubbles are closer than `r1 + r2 + padding`.
+- [ ] Weak cohesion/attraction so clusters stay compact as bubbles merge.
+- [ ] Damping and a maximum speed to keep the simulation stable.
+- [ ] `src/physics/spatialHash.ts` for neighbour queries.
+- [ ] Bubbles stay within a generous world bound (or wrap/soft walls; document the choice).
+- **Acceptance:** 400 bubbles settle without exploding or jittering; merging a pair does not launch neighbours.
+
+### T3.5 Drag interaction
+- [ ] Pointer down on a bubble starts a drag; pointer move sets a target position.
+- [ ] The dragged bubble follows with a spring; other bubbles are pushed aside.
+- [ ] Pointer up ends the drag and checks for a merge target.
+- [ ] Background drag pans; wheel zooms; touch uses pointer events.
+- [ ] Double-click opens the label/color dialog without accidentally starting a drag.
+- **Acceptance:** Dragging is responsive; dropping on a same-category bubble merges; dropping on a different category rejects.
+
+### T3.6 Merge and rejection feedback
+- [ ] On a successful merge, animate the new bubble briefly (scale/pulse).
+- [ ] On rejection, vibrate both bubbles and push them apart; flash the mistake counter.
+- [ ] Ensure the mistake counter updates exactly once per failed drop.
+- **Acceptance:** The feedback is visible and does not interfere with physics stability.
+
+### T3.7 Performance pass
+- [ ] Profile with 400 bubbles at 60fps.
+- [ ] Avoid per-frame allocations in the hot loop.
+- [ ] Reuse text-layout results; skip off-screen work.
+- [ ] Consider `requestAnimationFrame` throttling when the tab is hidden.
+- **Acceptance:** Steady 60fps on a mid-range laptop; no memory growth over a few minutes.
+
+---
+
+## M4 — HUD and dialogs
+
+### T4.1 HUD shell
+- [ ] Top bar with the game title and controls.
+- [ ] Black-and-white styling; 2px black borders around every HUD element.
+- [ ] Buttons: Center, Shuffle, Sort, Hint, Give up, Search.
+- [ ] HUD must not block canvas pointer events outside its own bounds.
+- **Acceptance:** HUD matches the spec's visual language and works at common viewport sizes.
+
+### T4.2 Counters and progress
+- [ ] Show the mistakes counter.
+- [ ] Show completed categories out of 20 (e.g. `3 / 20`).
+- [ ] Update immediately after merges and rejections.
+- **Acceptance:** Counters are correct after a scripted sequence of merges and failures.
+
+### T4.3 Bubble label/color dialog
+- [ ] Double-click a bubble to open a modal.
+- [ ] Fields: label text input, color picker/swatches, Save, Cancel.
+- [ ] Saving updates the bubble's label and hue; saturation still scales with word count.
+- [ ] Keyboard: Enter saves, Escape cancels; focus is trapped in the modal.
+- **Acceptance:** Label and color persist on the bubble and survive merges.
+
+### T4.4 Reveal category name when full
+- [ ] When a bubble has 20 words, show a "Reveal category name" button in its dialog.
+- [ ] Revealing sets `revealed = true` and displays the category name on/near the bubble.
+- [ ] Decide whether revealing is permanent and whether it affects the win condition. **Default: permanent, cosmetic only.**
+- **Acceptance:** The button is absent below 20 words and present at 20; revealing shows the correct name.
+
+### T4.5 Confirmation dialog
+- [ ] Reusable `confirm(message, onConfirm, onCancel)` component.
+- [ ] Used by Give up (T5.6) and optionally Restart.
+- [ ] Black/white styling with 2px borders.
+- **Acceptance:** Confirm and cancel paths both work; Escape cancels.
+
+### T4.6 Win screen
+- [ ] Overlay when all 20 categories are complete.
+- [ ] Show mistakes count and elapsed time (if tracked).
+- [ ] Provide a Restart button.
+- [ ] The spec's sentence about the win state is incomplete; confirm the desired content with the user.
+- **Acceptance:** Completing the last category shows the overlay once; Restart resets the game.
+
+---
+
+## M5 — Player tools
+
+### T5.1 Center
+- [ ] Compute the bounding box of all bubbles.
+- [ ] Animate or snap the camera to its center.
+- [ ] If there are no bubbles, center on the world origin.
+- **Acceptance:** After panning away, Center brings the whole board back into view.
+
+### T5.2 Shuffle
+- [ ] Assign every bubble a new random position within the board bounds.
+- [ ] Avoid initial heavy overlaps (rejection sampling or a short physics settle).
+- [ ] Keep the camera where it is, or center afterward; document the choice. **Default: keep the camera.**
+- **Acceptance:** Shuffle visibly rearranges all bubbles without losing any.
+
+### T5.3 Sort
+- [ ] Shuffle positions, but keep bubbles whose first word starts with the same letter close together.
+- [ ] Algorithm: group by first letter, shuffle group order, place groups in a grid/spiral, add jitter within each group.
+- [ ] Decide how merged bubbles are keyed (first word alphabetically vs. label). **Default: first word alphabetically.**
+- **Acceptance:** Same-initial bubbles end up in the same neighbourhood; the arrangement is still shuffled.
+
+### T5.4 Hint
+- [ ] Highlight 2 pairs of 2 words currently visible on screen (4 bubbles total).
+- [ ] Choose 2 categories that each have at least 2 visible single-word bubbles; pick 2 from each.
+- [ ] The player must deduce the pairing; do not reveal category names.
+- [ ] If there are not enough visible candidates, show a message instead of a broken hint.
+- [ ] The spec says "there are only 3 combinations": with 4 bubbles there are 3 ways to pair them, so the hint should make the correct pairing discoverable but not explicit.
+- **Acceptance:** Exactly 4 bubbles are highlighted, 2 per category, all currently visible; no names are revealed.
+
+### T5.5 Search
+- [ ] Search input for a specific word.
+- [ ] Match case-insensitively against all words in all bubbles.
+- [ ] Pan/zoom the camera to the matching bubble and pulse it.
+- [ ] If multiple bubbles match, cycle through them or show a short result list.
+- [ ] If nothing matches, show a "not found" message.
+- **Acceptance:** Searching a known word focuses the right bubble; searching garbage shows a message.
+
+### T5.6 Give up
+- [ ] Show a confirmation dialog first.
+- [ ] On confirm, reveal the solution: category names/colors for all bubbles, and optionally auto-merge each category.
+- [ ] Disable further merging or mark the game as `given-up`.
+- [ ] Provide a Restart action.
+- **Acceptance:** Cancel leaves the game untouched; confirm reveals the solution and prevents further scoring.
+
+---
+
+## M6 — Polish, testing, and release
+
+### T6.1 Responsive layout and touch
+- [ ] HUD wraps or collapses on narrow screens.
+- [ ] Touch drag, tap, and double-tap work.
+- [ ] Optional: pinch-to-zoom.
+- **Acceptance:** Playable on a phone-sized viewport and on desktop.
+
+### T6.2 Accessibility
+- [ ] Buttons are keyboard-focusable with visible focus rings.
+- [ ] Modals trap focus and restore it on close.
+- [ ] Canvas has an accessible label; provide a text summary of controls.
+- [ ] Do not rely on color alone for state (use borders/labels).
+- [ ] Respect `prefers-reduced-motion` for vibration/pulse animations.
+- **Acceptance:** Core actions are reachable without a mouse.
+
+### T6.3 Persistence (optional)
+- [ ] Save game state to `localStorage` (bubbles, labels, colors, mistakes, status).
+- [ ] Restore on reload; offer "New game".
+- [ ] Version the save format.
+- **Acceptance:** Reloading mid-game restores the board; a corrupt save falls back to a new game.
+
+### T6.4 End-to-end smoke test
+- [ ] Optional Playwright test: load the page, drag two same-category bubbles together, assert the bubble count drops and the mistake counter stays at 0.
+- [ ] Drag two different-category bubbles together, assert the mistake counter increments.
+- [ ] Double-click a bubble, save a label, assert it appears.
+- **Acceptance:** The smoke test passes in CI or locally.
+
+### T6.5 Release check
+- [ ] `npm run typecheck`, `npm run test`, `npm run validate:categories`, and `npm run build` all pass.
+- [ ] Verify the production build with `npm run preview`.
+- [ ] Confirm no console errors on load.
+- [ ] Document how to deploy the `dist/` folder.
+- **Acceptance:** A clean checkout can be built and previewed using the README.
+
+---
+
+## 4. Assumptions
+
+These defaults are used unless the user says otherwise:
+
+1. **Hidden categories.** Category names are not shown until revealed from a full bubble.
+2. **Merge on drop.** Merging happens when the dragged bubble is released overlapping another bubble, not continuously during the drag.
+3. **One mistake per failed drop.** Dropping onto multiple wrong bubbles still counts as one mistake.
+4. **Area-preserving merges.** A merged bubble's radius is `sqrt(r1² + r2²)`.
+5. **Color is a hue.** The player chooses a hue; saturation is driven by word count, so a full bubble is vivid.
+6. **Infinite-ish board.** The world is large but bounded; the camera can pan and zoom.
+7. **No timer or score.** Only mistakes and category progress are tracked, unless requested.
+8. **No persistence in the MVP.** `localStorage` saving is optional (T6.3).
+9. **Desktop-first.** Touch support is required for polish but not for the first playable build.
+10. **Content is curated, not generated.** The YAML file is the single source of truth.
+
+---
+
+## 5. Open questions / spec gaps
+
+1. **Win state.** The spec ends with "If all 20 categories are filled, you" — what should happen? (Win screen, score, animation, restart?)
+2. **Saturation wording.** "Bubbles get more saturated the more words are in it, starting they and being fully saturated when they have the full 20 words." Confirm the intended starting saturation and whether uncolored bubbles are grey.
+3. **Hint semantics.** Confirm the intended hint: 4 highlighted bubbles from 2 categories, with the player deducing the pairing. Should hints cost anything or be limited?
+4. **Give up behavior.** Should it auto-merge all categories, reveal names only, or both? Should the game remain interactive?
+5. **Search behavior.** Should search reveal the category, or only locate the word? Should it cycle through duplicates?
+6. **Sort key for merged bubbles.** First word alphabetically, the bubble's label, or its hidden category name?
+7. **Bubble text at 20 words.** Show all 20 words (tiny), a subset plus a count, or just the label/count?
+8. **Category data.** Which 20 categories should be enabled for the first release? Should incomplete categories be completed or disabled? Should typos and questionable facts be fixed?
+9. **Camera controls.** The spec only mentions "Center"; confirm that background-drag panning and wheel zoom are desired.
+10. **Persistence and sharing.** Should a game survive a reload? Should there be a seed/share link?
+11. **Audio.** No sound is mentioned; confirm whether sound effects are wanted.
+12. **Mobile.** Is touch/pinch support required for the first release?
+
+---
+
+## 6. Definition of done (MVP)
+
+- [ ] Exactly 20 enabled categories, each with 20 unique items, validated at build time.
+- [ ] 400 bubbles render and simulate at 60fps.
+- [ ] Dragging, merging, rejection, and the mistake counter work.
+- [ ] Double-click label/color dialog works; saturation scales with word count.
+- [ ] Full bubbles can reveal their category name.
+- [ ] Center, Shuffle, Sort, Hint, Give up, and Search work.
+- [ ] Win state is reachable and restartable.
+- [ ] HUD matches the black/white, 2px-border visual style.
+- [ ] `npm run typecheck`, `npm run test`, `npm run validate:categories`, and `npm run build` pass.

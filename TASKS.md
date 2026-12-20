@@ -427,8 +427,8 @@ categories:
 
 ### T6.1 Responsive layout and touch
 - [ ] HUD wraps or collapses on narrow screens.
+- [x] Two-finger pan and pinch-to-zoom on touch devices.
 - [ ] Touch drag, tap, and double-tap work.
-- [ ] Optional: pinch-to-zoom.
 - **Acceptance:** Playable on a phone-sized viewport and on desktop.
 
 ### T6.2 Accessibility

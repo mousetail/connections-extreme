@@ -78,6 +78,24 @@ export class Camera {
     this.clamp()
   }
 
+  /**
+   * Set the zoom and centre so `anchorWorld` appears at `screenPoint`.
+   *
+   * Two-finger pinch gestures need pan and zoom in one step: the world point
+   * under the fingers' midpoint should stay under that midpoint while the
+   * distance between the fingers scales the zoom.
+   */
+  pinchTo(anchorWorld: Vec2, screenPoint: Vec2, zoom: number): void {
+    this.focusTarget = null
+    this.focusZoom = null
+    this.zoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM)
+    this.x =
+      anchorWorld.x - (screenPoint.x - this.viewportWidth / 2) / this.zoom
+    this.y =
+      anchorWorld.y - (screenPoint.y - this.viewportHeight / 2) / this.zoom
+    this.clamp()
+  }
+
   /** Frame all bubbles with `padding` world units of breathing room. */
   fitToBubbles(
     bubbles: readonly Bubble[],

@@ -2,6 +2,7 @@ import type { Vec2 } from '../game/types.ts'
 import type { PhysicsWorld } from '../physics/world.ts'
 import type { Camera } from '../render/camera.ts'
 import type { RenderState, DialogRect } from '../render/renderer.ts'
+import { distance, midpoint, pinchUpdate } from './pinch.ts'
 
 export interface PointerCallbacks {
   /** Called on drop when the dragged bubble is within reach of another. */
@@ -10,17 +11,22 @@ export interface PointerCallbacks {
   onBubbleDoubleClick(bubbleId: string): void
 }
 
-type Mode = 'idle' | 'pending' | 'drag' | 'pan'
+type Mode = 'idle' | 'pending' | 'drag' | 'pan' | 'pinch'
 
 /** Pixels the pointer must move before a click becomes a drag. */
 const DRAG_THRESHOLD = 4
+
+/** Minimum finger separation, in pixels, used to avoid divide-by-zero. */
+const MIN_PINCH_DISTANCE = 1
 
 /**
  * Pointer, wheel, and double-click handling.
  *
  * A pointer-down on a bubble becomes a drag only after a small movement
  * threshold, which keeps double-clicks from nudging bubbles. Pointer-down on
- * empty space pans the camera.
+ * empty space pans the camera. A second simultaneous pointer switches to a
+ * pinch gesture that pans and zooms together, which is how touch devices move
+ * the camera.
  */
 export class PointerController {
   private readonly canvas: HTMLCanvasElement
@@ -36,6 +42,14 @@ export class PointerController {
   private hoveredId: string | null = null
   private editingId: string | null = null
   private dialogRect: DialogRect | null = null
+
+  /** Every pointer currently down on the canvas, keyed by pointer id. */
+  private readonly pointers = new Map<number, Vec2>()
+  /** The two pointers driving the current pinch, in insertion order. */
+  private pinchIds: [number, number] | null = null
+  private pinchStartDistance = MIN_PINCH_DISTANCE
+  private pinchStartZoom = 1
+  private pinchAnchorWorld: Vec2 = { x: 0, y: 0 }
 
   private readonly hintIds = new Set<string>()
   private readonly searchIds = new Set<string>()
@@ -106,24 +120,39 @@ export class PointerController {
     if (event.pointerType === 'mouse' && event.button !== 0) return
 
     const screen = this.screenPoint(event)
-    const bubble = this.world.findBubbleAt(this.camera.screenToWorld(screen))
-
-    this.pointerId = event.pointerId
-    this.startScreen = screen
-    this.lastScreen = screen
+    this.pointers.set(event.pointerId, screen)
     this.canvas.setPointerCapture(event.pointerId)
 
-    if (bubble !== null) {
-      this.mode = 'pending'
-      this.pendingBubbleId = bubble.id
-    } else {
-      this.mode = 'pan'
-      this.canvas.classList.add('panning')
+    if (this.pointers.size === 1) {
+      this.beginSinglePointer(event.pointerId, screen)
+      return
+    }
+
+    if (this.pointers.size === 2) {
+      this.cancelSinglePointerGesture()
+      this.beginPinch()
     }
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
     const screen = this.screenPoint(event)
+
+    if (this.pointers.has(event.pointerId)) {
+      this.pointers.set(event.pointerId, screen)
+    }
+
+    if (this.mode === 'pinch') {
+      this.updatePinch()
+      return
+    }
+
+    if (this.mode === 'idle') {
+      const bubble = this.world.findBubbleAt(this.camera.screenToWorld(screen))
+      this.hoveredId = bubble?.id ?? null
+      return
+    }
+
+    if (this.pointerId !== event.pointerId) return
 
     if (this.mode === 'pending') {
       const dx = screen.x - this.startScreen.x
@@ -148,18 +177,26 @@ export class PointerController {
         screen.x - this.lastScreen.x,
         screen.y - this.lastScreen.y,
       )
-    } else {
-      const bubble = this.world.findBubbleAt(this.camera.screenToWorld(screen))
-      this.hoveredId = bubble?.id ?? null
     }
 
     this.lastScreen = screen
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
-    if (this.pointerId !== event.pointerId) return
+    if (!this.pointers.has(event.pointerId)) return
 
     const screen = this.screenPoint(event)
+    this.pointers.set(event.pointerId, screen)
+
+    if (this.mode === 'pinch') {
+      this.endPinchPointer(event.pointerId)
+      return
+    }
+
+    if (this.pointerId !== event.pointerId) {
+      this.removePointer(event.pointerId)
+      return
+    }
 
     if (this.mode === 'drag') {
       this.world.setDragTarget(this.camera.screenToWorld(screen))
@@ -183,7 +220,17 @@ export class PointerController {
   }
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
-    if (this.pointerId !== event.pointerId) return
+    if (!this.pointers.has(event.pointerId)) return
+
+    if (this.mode === 'pinch') {
+      this.endPinchPointer(event.pointerId)
+      return
+    }
+
+    if (this.pointerId !== event.pointerId) {
+      this.removePointer(event.pointerId)
+      return
+    }
 
     if (this.mode === 'drag') {
       const draggedId = this.world.endDrag()
@@ -212,6 +259,8 @@ export class PointerController {
   }
 
   private readonly onDoubleClick = (event: MouseEvent): void => {
+    if (this.mode === 'pinch') return
+
     const screen = this.screenPoint(event)
     const bubble = this.world.findBubbleAt(this.camera.screenToWorld(screen))
     if (bubble === null) return
@@ -227,14 +276,126 @@ export class PointerController {
     this.callbacks.onBubbleDoubleClick(bubble.id)
   }
 
+  private beginSinglePointer(pointerId: number, screen: Vec2): void {
+    const bubble = this.world.findBubbleAt(this.camera.screenToWorld(screen))
+    this.pointerId = pointerId
+    this.startScreen = screen
+    this.lastScreen = screen
+
+    if (bubble !== null) {
+      this.mode = 'pending'
+      this.pendingBubbleId = bubble.id
+    } else {
+      this.mode = 'pan'
+      this.canvas.classList.add('panning')
+    }
+  }
+
+  /**
+   * Abandon a one-finger drag or pan when a second finger arrives.
+   *
+   * A drag is ended at its current position and the board is re-solved, so the
+   * bubble is not left floating while the camera moves.
+   */
+  private cancelSinglePointerGesture(): void {
+    if (this.mode === 'drag') {
+      const draggedId = this.world.endDrag()
+      this.canvas.classList.remove('dragging')
+      if (draggedId !== null) this.world.resolve()
+    } else if (this.mode === 'pan') {
+      this.canvas.classList.remove('panning')
+    }
+
+    this.pendingBubbleId = null
+    this.pointerId = null
+  }
+
+  private beginPinch(): void {
+    const entries = [...this.pointers.entries()]
+    if (entries.length < 2) return
+
+    const [firstId, first] = entries[0]
+    const [secondId, second] = entries[1]
+
+    this.pinchIds = [firstId, secondId]
+    this.pinchStartDistance = Math.max(
+      MIN_PINCH_DISTANCE,
+      distance(first, second),
+    )
+    this.pinchStartZoom = this.camera.zoom
+    this.pinchAnchorWorld = this.camera.screenToWorld(
+      midpoint(first, second),
+    )
+    this.mode = 'pinch'
+    this.pointerId = null
+    this.pendingBubbleId = null
+  }
+
+  private updatePinch(): void {
+    if (this.pinchIds === null) return
+
+    const first = this.pointers.get(this.pinchIds[0])
+    const second = this.pointers.get(this.pinchIds[1])
+    if (first === undefined || second === undefined) return
+
+    const update = pinchUpdate(
+      {
+        distance: this.pinchStartDistance,
+        zoom: this.pinchStartZoom,
+      },
+      first,
+      second,
+    )
+
+    this.camera.pinchTo(this.pinchAnchorWorld, update.screenPoint, update.zoom)
+  }
+
+  /**
+   * Handle one finger leaving a pinch.
+   *
+   * With two or more fingers still down the pinch re-baselines so it does not
+   * jump. With one finger left the gesture becomes a pan, which lets the user
+   * keep moving the camera after lifting a finger.
+   */
+  private endPinchPointer(pointerId: number): void {
+    this.removePointer(pointerId)
+
+    if (this.pinchIds === null || !this.pinchIds.includes(pointerId)) return
+
+    this.pinchIds = null
+
+    if (this.pointers.size >= 2) {
+      this.beginPinch()
+      return
+    }
+
+    if (this.pointers.size === 1) {
+      const [remainingId, remaining] = [...this.pointers.entries()][0]
+      this.mode = 'pan'
+      this.pointerId = remainingId
+      this.startScreen = remaining
+      this.lastScreen = remaining
+      this.canvas.classList.add('panning')
+      return
+    }
+
+    this.mode = 'idle'
+    this.pointerId = null
+  }
+
+  private removePointer(pointerId: number): void {
+    this.pointers.delete(pointerId)
+    if (this.canvas.hasPointerCapture(pointerId)) {
+      this.canvas.releasePointerCapture(pointerId)
+    }
+  }
+
   private resetPointer(pointerId: number): void {
     this.mode = 'idle'
     this.pendingBubbleId = null
     this.pointerId = null
-
-    if (this.canvas.hasPointerCapture(pointerId)) {
-      this.canvas.releasePointerCapture(pointerId)
-    }
+    this.pinchIds = null
+    this.removePointer(pointerId)
   }
 
   private screenPoint(event: MouseEvent): Vec2 {

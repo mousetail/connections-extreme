@@ -46,6 +46,8 @@ npm run validate:categories  # validate the YAML category config
 - **Double-click** a single word to look it up on DuckDuckGo or Wikipedia
   (both open in a new tab).
 - **Scroll** to zoom, **drag the background** to pan.
+- On touch devices, **drag the background** with one finger to pan, or use
+  **two fingers** to pan and zoom together (pinch).
 - **Center** (crosshair icon) pans back to the middle of the board without
   changing the zoom.
 - **Shuffle** rearranges every bubble into a new random layout.

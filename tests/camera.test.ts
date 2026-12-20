@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_ZOOM } from '../src/game/constants.ts'
 import type { Bubble } from '../src/game/types.ts'
 import { Camera } from '../src/render/camera.ts'
 
@@ -53,6 +54,31 @@ describe('Camera', () => {
     expect(after.x).toBeCloseTo(before.x)
     expect(after.y).toBeCloseTo(before.y)
     expect(camera.zoom).toBeCloseTo(2)
+  })
+
+  it('pans and zooms so the pinch anchor stays under the fingers', () => {
+    const camera = makeCamera(800, 600)
+    camera.x = 0
+    camera.y = 0
+    camera.zoom = 1
+
+    const anchor = { x: 100, y: 50 }
+    const screenPoint = { x: 300, y: 200 }
+
+    camera.pinchTo(anchor, screenPoint, 2)
+
+    expect(camera.zoom).toBeCloseTo(2)
+    const back = camera.worldToScreen(anchor)
+    expect(back.x).toBeCloseTo(screenPoint.x)
+    expect(back.y).toBeCloseTo(screenPoint.y)
+  })
+
+  it('clamps pinch zoom to the allowed range', () => {
+    const camera = makeCamera(800, 600)
+
+    camera.pinchTo({ x: 0, y: 0 }, { x: 400, y: 300 }, 100)
+
+    expect(camera.zoom).toBeCloseTo(MAX_ZOOM)
   })
 
   it('fits and centres the view on all bubbles', () => {

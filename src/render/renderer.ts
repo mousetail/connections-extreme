@@ -1,8 +1,14 @@
-import { WORDS_PER_CATEGORY } from '../game/constants.ts'
 import type { Bubble, GameState } from '../game/types.ts'
 import type { Bounds } from '../physics/bounds.ts'
 import type { PhysicsWorld } from '../physics/world.ts'
 import type { Camera } from './camera.ts'
+import { bubbleBorderColor } from './colors.ts'
+import {
+  DEFAULT_CIRCULAR_TEXT,
+  layoutCircularText,
+  type CircularTextLayout,
+  type CircularTextOptions,
+} from './circularText.ts'
 import {
   DEFAULT_TEXT_LAYOUT,
   layoutBubbleText,
@@ -20,8 +26,8 @@ export interface RenderState {
 
 export interface RendererOptions {
   textLayout?: TextLayoutOptions
+  circularText?: CircularTextOptions
   backgroundColor?: string
-  defaultFill?: string
 }
 
 interface CachedLayout {
@@ -30,12 +36,19 @@ interface CachedLayout {
   layout: TextLayout
 }
 
+interface CachedLabelLayout {
+  text: string
+  radius: number
+  layout: CircularTextLayout
+}
+
 /**
  * Canvas 2D renderer.
  *
  * Bubbles are drawn in world space; the camera transform is applied once per
- * frame. Text layouts are cached per bubble and only recomputed when the
- * bubble's word count or radius changes.
+ * frame. The words sit inside the circle using the rectangular flow layout,
+ * while the title and count are written along the rim. Layouts are cached per
+ * bubble and only recomputed when their inputs change.
  */
 export class Renderer {
   private readonly canvas: HTMLCanvasElement
@@ -44,9 +57,10 @@ export class Renderer {
   private readonly camera: Camera
   private readonly world: PhysicsWorld
   private readonly textLayout: TextLayoutOptions
+  private readonly circularText: CircularTextOptions
   private readonly backgroundColor: string
-  private readonly defaultFill: string
   private readonly layouts = new Map<string, CachedLayout>()
+  private readonly labelLayouts = new Map<string, CachedLabelLayout>()
 
   private dpr = 1
 
@@ -68,8 +82,8 @@ export class Renderer {
     this.camera = camera
     this.world = world
     this.textLayout = options.textLayout ?? DEFAULT_TEXT_LAYOUT
+    this.circularText = options.circularText ?? DEFAULT_CIRCULAR_TEXT
     this.backgroundColor = options.backgroundColor ?? '#ffffff'
-    this.defaultFill = options.defaultFill ?? '#e2e2e2'
   }
 
   /** Match the backing store to the CSS size and device pixel ratio. */
@@ -141,6 +155,19 @@ export class Renderer {
     const isHovered = view.hoveredId === bubble.id
     const isDragged = view.draggedId === bubble.id
 
+    const isGroup = bubble.wordIds.length >= 2
+    const ringWidth = isGroup
+      ? bubble.radius * this.circularText.ringWidthFactor
+      : 0
+    const innerRadius = bubble.radius - ringWidth
+    const scaledRingWidth = ringWidth * scale
+    const scaledInnerRadius = innerRadius * scale
+
+    const wordLayout = this.layoutFor(bubble, innerRadius)
+    const labelText = this.labelText(bubble)
+    const labelLayout =
+      labelText === null ? null : this.labelLayoutFor(bubble, labelText)
+
     ctx.save()
 
     if (isDragged) {
@@ -149,17 +176,33 @@ export class Renderer {
       ctx.shadowOffsetY = 5 / zoom
     }
 
-    ctx.beginPath()
-    ctx.arc(x, y, radius, 0, Math.PI * 2)
-    ctx.fillStyle = this.fillFor(bubble)
-    ctx.fill()
-
-    ctx.shadowColor = 'transparent'
-    ctx.lineWidth = (isHovered || isDragged ? 3.5 : 2.5) / zoom
-    ctx.strokeStyle = '#000000'
-    ctx.stroke()
+    if (isGroup) {
+      // Thick rim around the bubble.
+      ctx.beginPath()
+      ctx.arc(x, y, radius - scaledRingWidth / 2, 0, Math.PI * 2)
+      ctx.lineWidth = scaledRingWidth
+      ctx.strokeStyle = bubbleBorderColor(bubble)
+      ctx.stroke()
+    } else {
+      // Normal thin ring for a single word.
+      ctx.beginPath()
+      ctx.arc(x, y, radius, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+      ctx.lineWidth = (isHovered || isDragged ? 3.5 : 2.5) / zoom
+      ctx.strokeStyle = bubbleBorderColor(bubble)
+      ctx.stroke()
+    }
 
     ctx.restore()
+
+    if (isGroup) {
+      // White interior inside the rim.
+      ctx.beginPath()
+      ctx.arc(x, y, scaledInnerRadius, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+    }
 
     if (isHovered && !isDragged) {
       this.drawRing(x, y, radius + 2 / zoom, 'rgba(0, 0, 0, 0.25)', 2 / zoom)
@@ -183,61 +226,74 @@ export class Renderer {
       )
     }
 
-    this.drawText(bubble, x, y, scale)
-    this.drawLabel(bubble, x, y, radius)
-  }
-
-  private fillFor(bubble: Bubble): string {
-    if (bubble.hue === null) return this.defaultFill
-
-    const count = bubble.wordIds.length
-    const saturation = 10 + 80 * (count / WORDS_PER_CATEGORY)
-    return `hsl(${bubble.hue}, ${saturation}%, 78%)`
-  }
-
-  private drawText(bubble: Bubble, x: number, y: number, scale: number): void {
-    const layout = this.layoutFor(bubble)
-    if (layout.lines.length === 0) return
-
-    const { ctx } = this
-    const fontSize = layout.fontSize * scale
-    const lineHeight = layout.lineHeight * scale
-    const startY = y - (lineHeight * layout.lines.length) / 2 + lineHeight / 2
-
-    ctx.fillStyle = '#000000'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.font = `${fontSize}px ${this.textLayout.fontFamily}`
-
-    for (let index = 0; index < layout.lines.length; index += 1) {
-      ctx.fillText(layout.lines[index], x, startY + index * lineHeight)
+    this.drawText(wordLayout, x, y, scale)
+    if (labelLayout !== null) {
+      this.drawLabelPill(labelLayout, x, y, scale)
+      this.drawCircularText(labelLayout, x, y, scale, '#000000')
     }
   }
 
-  private drawLabel(
-    bubble: Bubble,
+  /** White pill-shaped cut-out behind the rim text. */
+  private drawLabelPill(
+    layout: CircularTextLayout,
     x: number,
     y: number,
-    radius: number,
+    scale: number,
   ): void {
-    const label = bubble.revealed
-      ? this.categoryName(bubble.categoryId)
-      : bubble.label
-    if (label === null || label === '') return
+    if (layout.glyphs.length === 0) return
 
-    const { ctx, camera } = this
-    const zoom = camera.zoom
-    const fontSize = 11 / zoom
-    const labelY = y - radius - 6 / zoom
-
-    ctx.font = `700 ${fontSize}px ${this.textLayout.fontFamily}`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'bottom'
-    ctx.lineWidth = 3 / zoom
+    const { ctx } = this
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(x, y, layout.radius * scale, layout.startAngle, layout.endAngle)
+    ctx.lineWidth = layout.fontSize * 1.5 * scale
+    ctx.lineCap = 'round'
     ctx.strokeStyle = '#ffffff'
-    ctx.strokeText(label, x, labelY)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  private drawText(
+    layout: TextLayout,
+    x: number,
+    y: number,
+    scale: number,
+  ): void {
+    if (layout.lines.length === 0) return
+
+    const { ctx } = this
     ctx.fillStyle = '#000000'
-    ctx.fillText(label, x, labelY)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+
+    for (const line of layout.lines) {
+      ctx.font = `${line.fontSize * scale}px ${this.textLayout.fontFamily}`
+      ctx.fillText(line.text, x + line.x * scale, y + line.offset * scale)
+    }
+  }
+
+  private drawCircularText(
+    layout: CircularTextLayout,
+    x: number,
+    y: number,
+    scale: number,
+    color: string,
+  ): void {
+    if (layout.glyphs.length === 0) return
+
+    const { ctx } = this
+    ctx.fillStyle = color
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `${layout.fontSize * scale}px ${this.circularText.fontFamily}`
+
+    for (const glyph of layout.glyphs) {
+      ctx.save()
+      ctx.translate(x + glyph.x * scale, y + glyph.y * scale)
+      ctx.rotate(glyph.angle)
+      ctx.fillText(glyph.char, 0, 0)
+      ctx.restore()
+    }
   }
 
   private drawRing(
@@ -255,12 +311,22 @@ export class Renderer {
     ctx.stroke()
   }
 
-  private layoutFor(bubble: Bubble): TextLayout {
+  private labelText(bubble: Bubble): string | null {
+    if (bubble.wordIds.length < 2) return null
+
+    const name = bubble.revealed
+      ? this.categoryName(bubble.categoryId)
+      : bubble.label
+    const count = bubble.wordIds.length
+    return name !== null && name !== '' ? `${name} (${count})` : `(${count})`
+  }
+
+  private layoutFor(bubble: Bubble, innerRadius: number): TextLayout {
     const cached = this.layouts.get(bubble.id)
     if (
       cached !== undefined &&
       cached.wordCount === bubble.wordIds.length &&
-      cached.radius === bubble.radius
+      cached.radius === innerRadius
     ) {
       return cached.layout
     }
@@ -274,11 +340,36 @@ export class Renderer {
     const layout = layoutBubbleText(
       this.ctx,
       words,
-      bubble.radius,
+      innerRadius,
       this.textLayout,
     )
     this.layouts.set(bubble.id, {
       wordCount: bubble.wordIds.length,
+      radius: innerRadius,
+      layout,
+    })
+    return layout
+  }
+
+  private labelLayoutFor(bubble: Bubble, text: string): CircularTextLayout {
+    const cached = this.labelLayouts.get(bubble.id)
+    if (
+      cached !== undefined &&
+      cached.text === text &&
+      cached.radius === bubble.radius
+    ) {
+      return cached.layout
+    }
+
+    const layout = layoutCircularText(this.ctx, [text], bubble.radius, {
+      ...this.circularText,
+      maxBands: 1,
+      // Labels may be long; let them shrink below the normal floor rather
+      // than being replaced by the overflow text.
+      minFontSize: 1,
+    })
+    this.labelLayouts.set(bubble.id, {
+      text,
       radius: bubble.radius,
       layout,
     })

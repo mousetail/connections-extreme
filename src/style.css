@@ -52,11 +52,13 @@ body {
 
 .hud-bar {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  top: 72px;
+  left: 72px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
+  max-width: calc(100vw - 84px);
   padding: 8px 12px;
   background: #fff;
   border: 2px solid #000;
@@ -96,8 +98,8 @@ body {
 
 .hud-hint {
   position: absolute;
-  bottom: 12px;
-  left: 12px;
+  bottom: 72px;
+  left: 72px;
   padding: 6px 10px;
   background: #fff;
   border: 2px solid #000;
@@ -125,6 +127,297 @@ body {
     background: #000;
     color: #fff;
   }
+}
+
+.search {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  flex: 1 1 320px;
+  min-width: 200px;
+  pointer-events: auto;
+}
+
+.search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.search-input {
+  flex: 1 1 140px;
+  min-width: 120px;
+  padding: 4px 8px;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 14px;
+}
+
+.search-recents {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.search-recents[hidden] {
+  display: none;
+}
+
+.search-recent {
+  max-width: 110px;
+  overflow: hidden;
+  padding: 2px 6px;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.search-recent:hover,
+.search-recent:focus-visible {
+  background: #000;
+  color: #fff;
+}
+
+.search-dropdown-toggle {
+  padding: 2px 6px;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.search-dropdown-toggle:hover,
+.search-dropdown-toggle:focus-visible {
+  background: #000;
+  color: #fff;
+}
+
+.search-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 4px;
+  background: #fff;
+  border: 2px solid #000;
+}
+
+.search-dropdown[hidden] {
+  display: none;
+}
+
+.search-dropdown-item {
+  overflow: hidden;
+  padding: 4px 6px;
+  border: 0;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.search-dropdown-item:hover,
+.search-dropdown-item:focus-visible {
+  background: #000;
+  color: #fff;
+}
+
+.search-status {
+  min-height: 18px;
+  max-height: 18px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 18px;
+  color: #555;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-arrows {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.search-arrow {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  padding: 3px 8px;
+  border: 2px solid #000;
+  border-radius: 999px;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+
+.search-arrow-label {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-arrow-glyph {
+  flex: none;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.search-arrow:hover,
+.search-arrow:focus-visible {
+  background: #000;
+  color: #fff;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.75);
+  pointer-events: auto;
+}
+
+.dialog {
+  width: min(380px, 100%);
+  padding: 16px;
+  background: #fff;
+  border: 2px solid #000;
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.dialog-subtitle {
+  margin: 2px 0 14px;
+  font-size: 12px;
+  color: #555;
+}
+
+.dialog-body {
+  display: grid;
+  gap: 14px;
+}
+
+.dialog-field {
+  display: grid;
+  gap: 4px;
+}
+
+.dialog-label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dialog-input {
+  padding: 6px 8px;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  font: inherit;
+}
+
+.dialog-colour {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dialog-preview {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 4px solid #000;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.dialog-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: #000;
+}
+
+.dialog-hue-value {
+  min-width: 64px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dialog-spacer {
+  flex: 1;
+}
+
+.dialog-button {
+  padding: 4px 10px;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.dialog-button:hover,
+.dialog-button:focus-visible {
+  background: #000;
+  color: #fff;
+}
+
+.dialog-button-primary {
+  background: #000;
+  color: #fff;
+}
+
+.dialog-button-primary:hover,
+.dialog-button-primary:focus-visible {
+  background: #fff;
+  color: #000;
 }
 
 .fatal {

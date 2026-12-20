@@ -339,17 +339,18 @@ categories:
 - [ ] Update immediately after merges and rejections.
 - **Acceptance:** Counters are correct after a scripted sequence of merges and failures.
 
-### T4.3 Bubble label/color dialog
-- [ ] Double-click a bubble to open a modal.
-- [ ] Fields: label text input, color picker/swatches, Save, Cancel.
-- [ ] Saving updates the bubble's label and hue; saturation still scales with word count.
-- [ ] Keyboard: Enter saves, Escape cancels; focus is trapped in the modal.
+### T4.3 Bubble label/color dialog — done
+- [x] Double-click a bubble to open a modal.
+- [x] Fields: label text input, color picker/swatches, Save, Cancel.
+- [x] Saving updates the bubble's label and hue; saturation still scales with word count.
+- [x] Keyboard: Enter saves, Escape cancels; focus is trapped in the modal.
 - **Acceptance:** Label and color persist on the bubble and survive merges.
+- **Notes:** `src/ui/bubbleDialog.ts`. A merge assigns a random hue when the resulting group has none; later merges keep it. The dialog always keeps a hue (there is no "no colour" option); an uncoloured bubble opens with a stable default hue. The bubble fill is white and the hue colours only the border (`src/render/colors.ts`), with saturation growing from 20% toward 100% as the group fills.
 
-### T4.4 Reveal category name when full
-- [ ] When a bubble has 20 words, show a "Reveal category name" button in its dialog.
-- [ ] Revealing sets `revealed = true` and displays the category name on/near the bubble.
-- [ ] Decide whether revealing is permanent and whether it affects the win condition. **Default: permanent, cosmetic only.**
+### T4.4 Reveal category name when full — done
+- [x] When a bubble has 20 words, show a "Reveal category name" button in its dialog.
+- [x] Revealing sets `revealed = true` and displays the category name on/near the bubble.
+- [x] Decide whether revealing is permanent and whether it affects the win condition. **Default: permanent, cosmetic only.**
 - **Acceptance:** The button is absent below 20 words and present at 20; revealing shows the correct name.
 
 ### T4.5 Confirmation dialog
@@ -395,13 +396,16 @@ categories:
 - [ ] The spec says "there are only 3 combinations": with 4 bubbles there are 3 ways to pair them, so the hint should make the correct pairing discoverable but not explicit.
 - **Acceptance:** Exactly 4 bubbles are highlighted, 2 per category, all currently visible; no names are revealed.
 
-### T5.5 Search
-- [ ] Search input for a specific word.
-- [ ] Match case-insensitively against all words in all bubbles.
-- [ ] Pan/zoom the camera to the matching bubble and pulse it.
-- [ ] If multiple bubbles match, cycle through them or show a short result list.
-- [ ] If nothing matches, show a "not found" message.
-- **Acceptance:** Searching a known word focuses the right bubble; searching garbage shows a message.
+### T5.5 Search — done
+- [x] Search input for words and player-chosen bubble labels.
+- [x] Case-insensitive, diacritic-insensitive substring matching.
+- [x] Highlight matching bubbles that are on screen.
+- [x] Show edge arrows for off-screen matches; clicking an arrow pans to the bubble.
+- [x] Enter pans to the next off-screen match; repeated Enter cycles through them.
+- [x] Hide results when more than 10 bubbles match (show a "keep typing" message).
+- [x] Recent searches: 3 chips next to the box plus a dropdown with the full history.
+- [x] Persist search history in `localStorage` under `20by20.searches`.
+- **Acceptance:** Searching a known word highlights it or points to it; searching garbage shows "No matches".
 
 ### T5.6 Give up
 - [ ] Show a confirmation dialog first.
@@ -428,11 +432,12 @@ categories:
 - [ ] Respect `prefers-reduced-motion` for vibration/pulse animations.
 - **Acceptance:** Core actions are reachable without a mouse.
 
-### T6.3 Persistence (optional)
-- [ ] Save game state to `localStorage` (bubbles, labels, colors, mistakes, status).
-- [ ] Restore on reload; offer "New game".
-- [ ] Version the save format.
+### T6.3 Persistence — done
+- [x] Save game state to `localStorage` (bubbles, labels, colors, mistakes, status).
+- [x] Restore on reload; offer "New game".
+- [x] Version the save format.
 - **Acceptance:** Reloading mid-game restores the board; a corrupt save falls back to a new game.
+- **Notes:** `src/game/persistence.ts` (`SAVE_KEY = '20by20.save'`, `SAVE_VERSION = 1`). Words are rebuilt from the current config on load, and a save is rejected if it no longer matches the enabled categories. Saves happen after merges, on `visibilitychange`/`pagehide`, and once after a fresh board is created. "New game" clears the save and reloads.
 
 ### T6.4 End-to-end smoke test
 - [ ] Optional Playwright test: load the page, drag two same-category bubbles together, assert the bubble count drops and the mistake counter stays at 0.

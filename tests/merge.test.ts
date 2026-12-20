@@ -164,4 +164,24 @@ describe('tryMerge', () => {
     expect(a1.label).toBe('Keep')
     expect(a1.hue).toBe(10)
   })
+
+  it('assigns a random hue when a merge creates an uncoloured group', () => {
+    const state = makeState()
+    const [a1, a2] = bubblesOf(state, 'a')
+
+    tryMerge(state, a1.id, a2.id, () => 0.5)
+
+    expect(a1.hue).toBe(180)
+  })
+
+  it('keeps an existing hue across further merges', () => {
+    const state = makeState()
+    const [a1, a2, a3] = bubblesOf(state, 'a')
+
+    tryMerge(state, a1.id, a2.id, () => 0.25)
+    expect(a1.hue).toBe(90)
+
+    tryMerge(state, a1.id, a3.id, () => 0.75)
+    expect(a1.hue).toBe(90)
+  })
 })

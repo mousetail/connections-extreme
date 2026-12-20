@@ -2,6 +2,12 @@ import { MAX_ZOOM, MIN_ZOOM } from '../game/constants.ts'
 import type { Bubble, Vec2 } from '../game/types.ts'
 import type { Bounds } from '../physics/bounds.ts'
 
+/** Exponential easing rate for `focusOn`, in inverse seconds. */
+const FOCUS_SPEED = 10
+
+/** Distance at which a focus animation snaps to its target, in world units. */
+const FOCUS_SNAP_DISTANCE = 0.5
+
 /**
  * World ↔ screen transform with pan, zoom, and clamping to the world bounds.
  *
@@ -16,6 +22,7 @@ export class Camera {
   viewportHeight = 1
 
   private bounds: Bounds
+  private focusTarget: Vec2 | null = null
 
   constructor(bounds: Bounds) {
     this.bounds = bounds
@@ -23,6 +30,7 @@ export class Camera {
 
   setBounds(bounds: Bounds): void {
     this.bounds = bounds
+    this.focusTarget = null
     this.clamp()
   }
 
@@ -47,6 +55,7 @@ export class Camera {
   }
 
   panByScreenDelta(dx: number, dy: number): void {
+    this.focusTarget = null
     this.x -= dx / this.zoom
     this.y -= dy / this.zoom
     this.clamp()
@@ -54,6 +63,7 @@ export class Camera {
 
   /** Zoom by `factor`, keeping the world point under the cursor fixed. */
   zoomAt(screenX: number, screenY: number, factor: number): void {
+    this.focusTarget = null
     const before = this.screenToWorld({ x: screenX, y: screenY })
     this.zoom = clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM)
     const after = this.screenToWorld({ x: screenX, y: screenY })
@@ -69,6 +79,8 @@ export class Camera {
     padding: number,
     minZoom = MIN_ZOOM,
   ): void {
+    this.focusTarget = null
+
     if (bubbles.length === 0) {
       this.x = (this.bounds.minX + this.bounds.maxX) / 2
       this.y = (this.bounds.minY + this.bounds.maxY) / 2
@@ -102,6 +114,32 @@ export class Camera {
     this.clamp()
   }
 
+  /** Smoothly move the camera so `point` is centred. */
+  focusOn(point: Vec2): void {
+    this.focusTarget = { x: point.x, y: point.y }
+  }
+
+  /** Advance the focus animation. Call once per frame with elapsed seconds. */
+  update(dt: number): void {
+    if (this.focusTarget === null) return
+
+    const target = this.clampPoint(this.focusTarget)
+    const easing = 1 - Math.exp(-FOCUS_SPEED * dt)
+
+    this.x += (target.x - this.x) * easing
+    this.y += (target.y - this.y) * easing
+
+    if (
+      Math.hypot(target.x - this.x, target.y - this.y) < FOCUS_SNAP_DISTANCE
+    ) {
+      this.x = target.x
+      this.y = target.y
+      this.focusTarget = null
+    }
+
+    this.clamp()
+  }
+
   /** World-space rectangle currently visible, plus an optional margin. */
   viewBounds(margin = 0): Bounds {
     const halfWidth = this.viewportWidth / (2 * this.zoom) + margin
@@ -116,30 +154,38 @@ export class Camera {
   }
 
   private clamp(): void {
+    const point = this.clampPoint({ x: this.x, y: this.y })
+    this.x = point.x
+    this.y = point.y
+  }
+
+  /** Clamp a world point to the range the camera centre may occupy. */
+  private clampPoint(point: Vec2): Vec2 {
     const halfWidth = this.viewportWidth / (2 * this.zoom)
     const halfHeight = this.viewportHeight / (2 * this.zoom)
     const worldWidth = this.bounds.maxX - this.bounds.minX
     const worldHeight = this.bounds.maxY - this.bounds.minY
 
+    let x = point.x
+    let y = point.y
+
     if (worldWidth <= halfWidth * 2) {
-      this.x = (this.bounds.minX + this.bounds.maxX) / 2
+      x = (this.bounds.minX + this.bounds.maxX) / 2
     } else {
-      this.x = clamp(
-        this.x,
-        this.bounds.minX + halfWidth,
-        this.bounds.maxX - halfWidth,
-      )
+      x = clamp(x, this.bounds.minX + halfWidth, this.bounds.maxX - halfWidth)
     }
 
     if (worldHeight <= halfHeight * 2) {
-      this.y = (this.bounds.minY + this.bounds.maxY) / 2
+      y = (this.bounds.minY + this.bounds.maxY) / 2
     } else {
-      this.y = clamp(
-        this.y,
+      y = clamp(
+        y,
         this.bounds.minY + halfHeight,
         this.bounds.maxY - halfHeight,
       )
     }
+
+    return { x, y }
   }
 }
 

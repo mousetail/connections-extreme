@@ -70,17 +70,43 @@ game20x20.world.resolve()
 
 The tuning panel re-solves automatically when a slider changes.
 
+## Saving
+
+Progress is saved to `localStorage` under `20by20.save` after merges, when the
+tab is hidden or unloaded, and once when a fresh board is created. On reload the
+saved board is restored; if the save is corrupt or no longer matches the enabled
+categories it is ignored and a new game starts. Use **New game** in the HUD to
+clear the save and start over.
+
+The save format is versioned (`SAVE_VERSION` in `src/game/persistence.ts`).
+Bump the version when the shape changes so old saves are discarded cleanly.
+
+## Search
+
+The search box matches words inside bubbles and the labels you give bubbles.
+Matching is case-insensitive, diacritic-insensitive, and substring-based, so
+`chichen` finds `Chichén Itzá`.
+
+- Matching bubbles that are on screen get a blue ring.
+- Off-screen matches get an arrow on the viewport edge. Click an arrow to pan to
+  that bubble.
+- Press Enter to pan to the next off-screen match; repeated Enter cycles.
+- More than 10 matches are hidden until you type more.
+- The last 3 committed searches are shown next to the box, and the dropdown
+  lists the full history. History is stored in `localStorage` under
+  `20by20.searches`.
+
 ## Project layout
 
 ```text
 src/                     application source
 src/data/categories.yaml game category configuration
 src/data/                YAML schema, loader, and validation
-src/game/                core game model (types, creation, merging, progress, win)
+src/game/                core game model (types, creation, merging, progress, win, search)
 src/physics/             tunable config and Voronoi constraint solver
 src/render/              camera, canvas renderer, text layout
 src/input/               pointer, drag, pan, and zoom handling
-src/ui/                  HUD and dev tuning panel
+src/ui/                  HUD, search, dialogs, and dev tuning panel
 scripts/                 development scripts
 public/                  static assets
 specs.md                 product specification

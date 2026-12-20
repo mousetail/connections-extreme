@@ -89,4 +89,37 @@ describe('Camera', () => {
     expect(camera.x).toBeCloseTo(600)
     expect(camera.y).toBeCloseTo(-700)
   })
+
+  it('eases toward a focus point and snaps when close', () => {
+    const camera = makeCamera(800, 600)
+    camera.zoom = 1
+    camera.x = 0
+    camera.y = 0
+
+    camera.focusOn({ x: 100, y: 50 })
+    camera.update(0.1)
+
+    expect(camera.x).toBeGreaterThan(0)
+    expect(camera.x).toBeLessThan(100)
+
+    for (let step = 0; step < 100; step += 1) camera.update(0.1)
+
+    expect(camera.x).toBeCloseTo(100)
+    expect(camera.y).toBeCloseTo(50)
+  })
+
+  it('cancels a focus animation when the user pans', () => {
+    const camera = makeCamera(800, 600)
+    camera.zoom = 1
+    camera.x = 0
+    camera.y = 0
+
+    camera.focusOn({ x: 100, y: 0 })
+    camera.panByScreenDelta(10, 0)
+    const afterPan = camera.x
+
+    camera.update(0.1)
+
+    expect(camera.x).toBeCloseTo(afterPan)
+  })
 })

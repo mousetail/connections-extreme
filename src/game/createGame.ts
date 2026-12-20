@@ -34,24 +34,19 @@ export function createGame(options: CreateGameOptions): GameState {
     id,
     name,
   }))
-  const words = new Map<string, Word>()
+  const words = buildWords(options.categories)
   const bubbles: Bubble[] = []
 
-  for (const category of enabled) {
-    category.items.forEach((text, itemIndex) => {
-      const wordId = `word-${category.id}-${itemIndex}`
-      words.set(wordId, { id: wordId, text, categoryId: category.id })
-
-      bubbles.push({
-        id: `bubble-${wordId}`,
-        categoryId: category.id,
-        wordIds: [wordId],
-        position: { x: 0, y: 0 },
-        radius: radiusForWordCount(1),
-        label: null,
-        hue: null,
-        revealed: false,
-      })
+  for (const word of words.values()) {
+    bubbles.push({
+      id: `bubble-${word.id}`,
+      categoryId: word.categoryId,
+      wordIds: [word.id],
+      position: { x: 0, y: 0 },
+      radius: radiusForWordCount(1),
+      label: null,
+      hue: null,
+      revealed: false,
     })
   }
 
@@ -66,6 +61,29 @@ export function createGame(options: CreateGameOptions): GameState {
     status: 'playing',
     startedAt: options.now ?? Date.now(),
   }
+}
+
+/**
+ * Build the word map for every enabled category.
+ *
+ * Word ids are stable (`word-<categoryId>-<index>`), so a saved game can be
+ * validated against the current configuration by rebuilding this map.
+ */
+export function buildWords(
+  categories: readonly CategoryConfig[],
+): Map<string, Word> {
+  const words = new Map<string, Word>()
+
+  for (const category of categories) {
+    if (!category.enabled) continue
+
+    category.items.forEach((text, itemIndex) => {
+      const wordId = `word-${category.id}-${itemIndex}`
+      words.set(wordId, { id: wordId, text, categoryId: category.id })
+    })
+  }
+
+  return words
 }
 
 /** Fisher-Yates shuffle using the supplied random source. */

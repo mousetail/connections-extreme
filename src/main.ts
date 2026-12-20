@@ -4,13 +4,16 @@ import { validateCategories } from './data/validate.ts'
 import { createGame } from './game/createGame.ts'
 import { INITIAL_ZOOM } from './game/constants.ts'
 import { tryMerge } from './game/merge.ts'
+import { clearSave, loadGame, saveGame } from './game/persistence.ts'
 import { getProgress } from './game/progress.ts'
 import { checkWin } from './game/win.ts'
 import { PointerController } from './input/pointer.ts'
 import { PhysicsWorld } from './physics/world.ts'
 import { Camera } from './render/camera.ts'
 import { Renderer } from './render/renderer.ts'
+import { createBubbleDialog } from './ui/bubbleDialog.ts'
 import { createHud } from './ui/hud.ts'
+import { createSearch, type Search } from './ui/search.ts'
 
 const app = document.querySelector<HTMLDivElement>('#app')
 if (app === null) {
@@ -30,9 +33,13 @@ if (!validation.ok) {
   throw new Error('Invalid category configuration.')
 }
 
-const state = createGame({ categories: categories.categories })
+const saved = loadGame(categories.categories)
+const state = saved ?? createGame({ categories: categories.categories })
 const world = new PhysicsWorld(state)
 const camera = new Camera(world.bounds)
+
+// Persist a freshly created board so a reload restores the same layout.
+if (saved === null) saveGame(state)
 
 app.replaceChildren()
 
@@ -41,10 +48,30 @@ canvas.className = 'game-canvas'
 app.append(canvas)
 
 const renderer = new Renderer(canvas, state, camera, world)
-const hud = createHud({
-  onCenter: () => camera.fitToBubbles(state.bubbles, 80),
-})
-app.append(hud.element)
+
+let search: Search | null = null
+
+const openBubbleDialog = (bubbleId: string): void => {
+  const bubble = state.bubbles.find((candidate) => candidate.id === bubbleId)
+  if (bubble === undefined) return
+
+  const dialog = createBubbleDialog({
+    bubble,
+    onSave(result) {
+      bubble.label = result.label
+      bubble.hue = result.hue
+      if (result.reveal) bubble.revealed = true
+      saveGame(state)
+      search?.refresh()
+    },
+    onCancel() {
+      // Nothing to apply; the dialog closes itself.
+    },
+  })
+
+  app.append(dialog.element)
+  dialog.focus()
+}
 
 const input = new PointerController(canvas, camera, world, {
   onMergeAttempt(draggedId, targetId) {
@@ -58,16 +85,39 @@ const input = new PointerController(canvas, camera, world, {
     } else {
       world.resolve()
     }
+
+    search?.refresh()
+    saveGame(state)
   },
   onBubbleDoubleClick(bubbleId) {
-    // M4 will open the label/color dialog here.
-    console.debug('Double-clicked bubble', bubbleId)
+    openBubbleDialog(bubbleId)
   },
 })
 
+const hud = createHud({
+  onCenter: () => camera.fitToBubbles(state.bubbles, 80),
+  onNewGame: () => {
+    clearSave()
+    window.location.reload()
+  },
+})
+
+search = createSearch({ state, camera, pointer: input })
+hud.bar.append(search.element)
+hud.element.append(search.overlay)
+app.append(hud.element)
+
 if (import.meta.env.DEV) {
   Object.assign(window, {
-    game20x20: { state, world, camera, renderer, input },
+    game20x20: {
+      state,
+      world,
+      camera,
+      renderer,
+      input,
+      search,
+      save: () => saveGame(state),
+    },
   })
 
   if (new URLSearchParams(window.location.search).has('tune')) {
@@ -129,16 +179,23 @@ function frame(now: number): void {
     accumulator = 0
   }
 
+  camera.update(elapsed)
   renderer.render(now, input.getRenderState())
+  search?.update()
   hud.update(getProgress(state))
   requestAnimationFrame(frame)
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) {
+  if (document.hidden) {
+    saveGame(state)
+  } else {
     lastTime = performance.now()
     accumulator = 0
   }
 })
+
+// `pagehide` is the reliable unload hook on mobile and in the back/forward cache.
+window.addEventListener('pagehide', () => saveGame(state))
 
 requestAnimationFrame(frame)

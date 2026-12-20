@@ -23,6 +23,7 @@ export function tryMerge(
   state: GameState,
   aId: string,
   bId: string,
+  random: () => number = Math.random,
 ): MergeResult {
   if (aId === bId) {
     return { kind: 'ignored', reason: 'same-bubble' }
@@ -57,6 +58,10 @@ export function tryMerge(
   if (a.label === null && b.label !== null) a.label = b.label
   if (a.hue === null && b.hue !== null) a.hue = b.hue
   a.revealed = a.revealed || b.revealed
+
+  // A newly formed group gets a random colour; later merges keep it so the
+  // player can use colour to track a group.
+  if (a.hue === null) a.hue = Math.floor(random() * 360)
 
   state.bubbles.splice(state.bubbles.indexOf(b), 1)
 

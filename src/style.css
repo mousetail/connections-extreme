@@ -181,7 +181,7 @@ body {
 .search-bar {
   grid-area: bar;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -243,7 +243,12 @@ body {
   color: #000;
   font: inherit;
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.search-dropdown-caret {
+  margin-left: 2px;
 }
 
 .search-dropdown-toggle:hover,

@@ -18,7 +18,7 @@
 categories:
   - id: monuments
     name: "Monuments"
-    enabled: true
+    enabled: false
     items:
       - "Taj Mahal"
       - "Mount Rushmore"
@@ -46,7 +46,7 @@ categories:
     enabled: true
     items:
       - "Case of the Golden Idol"
-      - "Lorelei Laser Eye"
+      - "Lorelei and the Laser Eyes"
       - "Return of the Obra Dinn"
       - "Bonfire Peaks"
       - "Chants of Sennaar"
@@ -215,7 +215,7 @@ categories:
       - "Gypsum"
 
   - id: organs
-    name: "Organs"
+    name: "Human Organs"
     enabled: true
     items:
       - "Skin"
@@ -675,7 +675,7 @@ categories:
       - René Arnoux
       - Everart Claire
       - Jean-Luc Measurehead
-      - Titus Harie
+      - Titus Hardie
       - Cindy the Skull
       - Lillienne, the Net Picker
       - Egg Head
@@ -704,9 +704,33 @@ categories:
       - Riding The Pony
       - Doing the Deed
       - Dancing In The Sheets
-      - Horizontal Mambo
+      - Horizontal Tango
       - Going to Town
       - Get Down and Dirty
       - Doing the Nasty
       - Playing hide the sausage
       - Knowing in the biblical sense
+  - id: esoteric-punctuation
+    name: Esoteric Punctuation
+    enabled: true
+    items:
+      - Pillcrow
+      - Interrobang
+      - Capitulium
+      - Dagger
+      - Obelus
+      - Asterism
+      - Copyright Sign
+      - Floral Heart
+      - Section Sign
+      - Solidus
+      - Tilde
+      - Hyphen
+      - Dash
+      - Semicolon
+      - Caret
+      - Ampersand
+      - Bullet
+      - Currency Sign
+      - Left Arrow Quote
+      - Left Curly Bracket

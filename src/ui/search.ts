@@ -76,15 +76,6 @@ export function createSearch(options: SearchOptions): Search {
         spellcheck="false"
         enterkeyhint="search"
       />
-      <button
-        type="button"
-        class="search-dropdown-toggle"
-        data-field="dropdown-toggle"
-        aria-label="Show all searches"
-        aria-controls="search-history"
-        aria-expanded="false"
-        hidden
-      >▾</button>
     </div>
     <div class="search-recents" data-field="recents"></div>
     <div class="search-dropdown" id="search-history" data-field="dropdown" hidden></div>
@@ -95,14 +86,22 @@ export function createSearch(options: SearchOptions): Search {
     '.search-input',
   )
   const recents = requireElement<HTMLElement>(element, '[data-field="recents"]')
-  const dropdownToggle = requireElement<HTMLButtonElement>(
-    element,
-    '[data-field="dropdown-toggle"]',
-  )
   const dropdown = requireElement<HTMLElement>(
     element,
     '[data-field="dropdown"]',
   )
+
+  // The overflow toggle lives in the recents row, next to the visible chips.
+  const dropdownToggle = document.createElement('button')
+  dropdownToggle.type = 'button'
+  dropdownToggle.className = 'search-dropdown-toggle'
+  dropdownToggle.dataset.field = 'dropdown-toggle'
+  dropdownToggle.setAttribute('aria-label', 'Show all recent searches')
+  dropdownToggle.setAttribute('aria-controls', 'search-history')
+  dropdownToggle.setAttribute('aria-expanded', 'false')
+  dropdownToggle.innerHTML =
+    'Recent searches <span class="search-dropdown-caret" aria-hidden="true">▾</span>'
+  dropdownToggle.hidden = true
 
   const overlay = document.createElement('div')
   overlay.className = 'search-arrows'
@@ -211,8 +210,10 @@ export function createSearch(options: SearchOptions): Search {
       dropdown.append(createHistoryButton(entry, 'search-dropdown-item'))
     }
 
-    dropdownToggle.hidden = history.length === 0
-    if (history.length === 0) closeDropdown()
+    // Only offer the overflow menu when there are more searches than chips.
+    dropdownToggle.hidden = history.length <= RECENT_SEARCH_COUNT
+    if (dropdownToggle.hidden) closeDropdown()
+    recents.append(dropdownToggle)
   }
 
   const recordHistory = (value: string): void => {

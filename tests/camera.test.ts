@@ -136,4 +136,31 @@ describe('Camera', () => {
     expect(camera.y).toBeCloseTo(0)
     expect(camera.zoom).toBeCloseTo(2)
   })
+
+  it('focuses a point at a given zoom', () => {
+    const camera = makeCamera(800, 600)
+    camera.zoom = 1
+    camera.x = 0
+    camera.y = 0
+
+    camera.focusOnWithZoom({ x: 100, y: 50 }, 2)
+    for (let step = 0; step < 100; step += 1) camera.update(0.1)
+
+    expect(camera.x).toBeCloseTo(100)
+    expect(camera.y).toBeCloseTo(50)
+    expect(camera.zoom).toBeCloseTo(2)
+  })
+
+  it('can focus outside the world bounds when asked', () => {
+    const camera = makeCamera(800, 600)
+    camera.zoom = 1
+    camera.x = 0
+    camera.y = 0
+
+    camera.focusOnWithZoom({ x: 5000, y: 5000 }, 1, false)
+    for (let step = 0; step < 100; step += 1) camera.update(0.1)
+
+    expect(camera.x).toBeCloseTo(5000)
+    expect(camera.y).toBeCloseTo(5000)
+  })
 })

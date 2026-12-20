@@ -23,6 +23,8 @@ export class Camera {
 
   private bounds: Bounds
   private focusTarget: Vec2 | null = null
+  private focusZoom: number | null = null
+  private focusClamp = true
 
   constructor(bounds: Bounds) {
     this.bounds = bounds
@@ -31,6 +33,7 @@ export class Camera {
   setBounds(bounds: Bounds): void {
     this.bounds = bounds
     this.focusTarget = null
+    this.focusZoom = null
     this.clamp()
   }
 
@@ -56,6 +59,7 @@ export class Camera {
 
   panByScreenDelta(dx: number, dy: number): void {
     this.focusTarget = null
+    this.focusZoom = null
     this.x -= dx / this.zoom
     this.y -= dy / this.zoom
     this.clamp()
@@ -64,6 +68,7 @@ export class Camera {
   /** Zoom by `factor`, keeping the world point under the cursor fixed. */
   zoomAt(screenX: number, screenY: number, factor: number): void {
     this.focusTarget = null
+    this.focusZoom = null
     const before = this.screenToWorld({ x: screenX, y: screenY })
     this.zoom = clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM)
     const after = this.screenToWorld({ x: screenX, y: screenY })
@@ -80,6 +85,7 @@ export class Camera {
     minZoom = MIN_ZOOM,
   ): void {
     this.focusTarget = null
+    this.focusZoom = null
 
     if (bubbles.length === 0) {
       this.x = (this.bounds.minX + this.bounds.maxX) / 2
@@ -117,6 +123,20 @@ export class Camera {
   /** Smoothly move the camera so `point` is centred. */
   focusOn(point: Vec2): void {
     this.focusTarget = { x: point.x, y: point.y }
+    this.focusZoom = null
+    this.focusClamp = true
+  }
+
+  /**
+   * Smoothly move and zoom so `point` is centred at `zoom`.
+   *
+   * When `clampToBounds` is false the camera may leave the world bounds. The
+   * dialog effect uses this to place a bubble at an exact screen position.
+   */
+  focusOnWithZoom(point: Vec2, zoom: number, clampToBounds = true): void {
+    this.focusTarget = { x: point.x, y: point.y }
+    this.focusZoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM)
+    this.focusClamp = clampToBounds
   }
 
   /**
@@ -137,21 +157,33 @@ export class Camera {
   update(dt: number): void {
     if (this.focusTarget === null) return
 
-    const target = this.clampPoint(this.focusTarget)
+    const target = this.focusClamp
+      ? this.clampPoint(this.focusTarget)
+      : this.focusTarget
     const easing = 1 - Math.exp(-FOCUS_SPEED * dt)
 
     this.x += (target.x - this.x) * easing
     this.y += (target.y - this.y) * easing
 
-    if (
-      Math.hypot(target.x - this.x, target.y - this.y) < FOCUS_SNAP_DISTANCE
-    ) {
-      this.x = target.x
-      this.y = target.y
-      this.focusTarget = null
+    if (this.focusZoom !== null) {
+      this.zoom += (this.focusZoom - this.zoom) * easing
     }
 
-    this.clamp()
+    const positionClose =
+      Math.hypot(target.x - this.x, target.y - this.y) < FOCUS_SNAP_DISTANCE
+    const zoomClose =
+      this.focusZoom === null ||
+      Math.abs(this.focusZoom - this.zoom) < 0.001
+
+    if (positionClose && zoomClose) {
+      this.x = target.x
+      this.y = target.y
+      if (this.focusZoom !== null) this.zoom = this.focusZoom
+      this.focusTarget = null
+      this.focusZoom = null
+    }
+
+    if (this.focusClamp) this.clamp()
   }
 
   /** World-space rectangle currently visible, plus an optional margin. */

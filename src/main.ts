@@ -2,7 +2,7 @@ import './style.css'
 import { loadCategories } from './data/load.ts'
 import { validateCategories } from './data/validate.ts'
 import { createGame } from './game/createGame.ts'
-import { INITIAL_ZOOM } from './game/constants.ts'
+import { INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM } from './game/constants.ts'
 import { shuffleBubbles } from './game/layout.ts'
 import { tryMerge } from './game/merge.ts'
 import { clearSave, loadGame, saveGame } from './game/persistence.ts'
@@ -12,7 +12,7 @@ import { checkWin } from './game/win.ts'
 import { PointerController } from './input/pointer.ts'
 import { PhysicsWorld } from './physics/world.ts'
 import { Camera } from './render/camera.ts'
-import { Renderer } from './render/renderer.ts'
+import { Renderer, type DialogRect } from './render/renderer.ts'
 import { createBubbleDialog } from './ui/bubbleDialog.ts'
 import { createConfirmDialog } from './ui/confirmDialog.ts'
 import { formatErrorDetail, showFatalError } from './ui/fatalError.ts'
@@ -74,21 +74,60 @@ const bootstrap = (): void => {
   const renderer = new Renderer(canvas, state, camera, world)
 
   let search: Search | null = null
+  let activeDialog: { bubble: Bubble; box: HTMLElement } | null = null
+
+  /**
+   * Pan and zoom so `bubble` sits in the canvas half of the dialog, and return
+   * the screen rectangle the renderer should paint for that half.
+   */
+  const focusDialog = (bubble: Bubble, box: HTMLElement): DialogRect => {
+    const rect = box.getBoundingClientRect()
+    const padding = 16
+    const targetRadius = Math.max(1, (rect.height - padding * 2) / 2)
+    const zoom = Math.min(
+      MAX_ZOOM,
+      Math.max(MIN_ZOOM, targetRadius / bubble.radius),
+    )
+    const screenRadius = bubble.radius * zoom
+    const width = screenRadius * 2 + padding * 2
+    const left = rect.left - width
+    const right = rect.left
+    const top = rect.top
+    const bottom = rect.bottom
+    const screenX = left + padding + screenRadius
+    const screenY = (top + bottom) / 2
+
+    const cameraX =
+      bubble.position.x - (screenX - camera.viewportWidth / 2) / zoom
+    const cameraY =
+      bubble.position.y - (screenY - camera.viewportHeight / 2) / zoom
+
+    camera.focusOnWithZoom({ x: cameraX, y: cameraY }, zoom, false)
+
+    return { left, top, right, bottom }
+  }
 
   const openWordDialog = (bubble: Bubble): void => {
     const word = state.words.get(bubble.wordIds[0])
     if (word === undefined) return
 
+    const previousCamera = { x: camera.x, y: camera.y, zoom: camera.zoom }
+
     const dialog = createWordDialog({
       word: word.text,
       onClose() {
+        activeDialog = null
         input.setEditingId(null)
+        input.setDialogRect(null)
+        camera.focusOnWithZoom(previousCamera, previousCamera.zoom)
       },
     })
 
     input.setEditingId(bubble.id)
     app.append(dialog.element)
     dialog.focus()
+    activeDialog = { bubble, box: dialog.box }
+    input.setDialogRect(focusDialog(bubble, dialog.box))
   }
 
   const openBubbleDialog = (bubbleId: string): void => {
@@ -101,6 +140,8 @@ const bootstrap = (): void => {
       return
     }
 
+    const previousCamera = { x: camera.x, y: camera.y, zoom: camera.zoom }
+
     const dialog = createBubbleDialog({
       bubble,
       onChange(result) {
@@ -111,13 +152,18 @@ const bootstrap = (): void => {
         search?.refresh()
       },
       onClose() {
+        activeDialog = null
         input.setEditingId(null)
+        input.setDialogRect(null)
+        camera.focusOnWithZoom(previousCamera, previousCamera.zoom)
       },
     })
 
     input.setEditingId(bubble.id)
     app.append(dialog.element)
     dialog.focus()
+    activeDialog = { bubble, box: dialog.box }
+    input.setDialogRect(focusDialog(bubble, dialog.box))
   }
 
   const input = new PointerController(canvas, camera, world, {
@@ -206,6 +252,10 @@ const bootstrap = (): void => {
   function resize(): void {
     renderer.resize()
     fitOnce()
+
+    if (activeDialog !== null) {
+      input.setDialogRect(focusDialog(activeDialog.bubble, activeDialog.box))
+    }
   }
 
   renderer.resize()

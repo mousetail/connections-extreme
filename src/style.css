@@ -369,6 +369,18 @@ body {
   border: 2px solid #000;
 }
 
+/* The bubble/word dialogs draw their own dimming and left half on the canvas. */
+.dialog-backdrop-clear {
+  background: transparent;
+  justify-content: flex-end;
+  padding-right: 10%;
+}
+
+/* The canvas panel supplies the left border, so the box joins it seamlessly. */
+.dialog-attached {
+  border-left: 0;
+}
+
 .dialog-compact {
   width: min(300px, 100%);
   padding: 12px;

@@ -513,7 +513,7 @@ categories:
 
   - id: parts-of-a-ship
     name: "Parts of a Ship"
-    enabled: true
+    enabled: false
     items:
       - "Deck"
       - "Hull"
@@ -686,3 +686,27 @@ categories:
       - Cuno
       - Cunoesse
       - Harry Do Buis
+  - id: euphamisms-for-sex
+    name: Euphamisms for Sex
+    enabled: true
+    items:
+      - Sleeping Together
+      - Hooking Up
+      - Getting Lucky
+      - Rolling in the Hay
+      - Knocking Boots
+      - Making Love
+      - Netflix and Chill
+      - Bumping Uglies
+      - Getting It On
+      - Fooling Around
+      - Doing Taxes
+      - Riding The Pony
+      - Doing the Deed
+      - Dancing In The Sheets
+      - Horizontal Mambo
+      - Going to Town
+      - Get Down and Dirty
+      - Doing the Nasty
+      - Playing hide the sausage
+      - Knowing in the biblical sense

@@ -21,6 +21,8 @@ export interface BubbleDialogOptions {
 
 export interface BubbleDialog {
   element: HTMLElement
+  /** The dialog box itself, used to measure the attached panel. */
+  box: HTMLElement
   focus(): void
   close(): void
 }
@@ -40,9 +42,9 @@ export function createBubbleDialog(
   const isFull = wordCount >= WORDS_PER_CATEGORY
 
   const element = document.createElement('div')
-  element.className = 'dialog-backdrop'
+  element.className = 'dialog-backdrop dialog-backdrop-clear'
   element.innerHTML = `
-    <div class="dialog dialog-compact" role="dialog" aria-modal="true" aria-label="Edit bubble">
+    <div class="dialog dialog-compact dialog-attached" role="dialog" aria-modal="true" aria-label="Edit bubble">
       <div class="dialog-body">
         <label class="dialog-field">
           <span class="dialog-label">Name</span>
@@ -65,6 +67,7 @@ export function createBubbleDialog(
     element,
     '[data-field="label"]',
   )
+  const box = requireElement<HTMLElement>(element, '.dialog')
   const swatches = requireElement<HTMLElement>(element, '[data-field="swatches"]')
   const actions = requireElement<HTMLElement>(element, '[data-field="actions"]')
   const revealButton = requireElement<HTMLButtonElement>(
@@ -172,6 +175,7 @@ export function createBubbleDialog(
 
   return {
     element,
+    box,
     focus(): void {
       labelInput.focus()
       labelInput.select()

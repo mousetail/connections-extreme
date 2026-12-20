@@ -22,11 +22,20 @@ import {
   type TextLayoutOptions,
 } from './textLayout.ts'
 
+export interface DialogRect {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
 export interface RenderState {
   hoveredId: string | null
   draggedId: string | null
   /** Bubble whose editor is open; drawn with the search ring. */
   editingId: string | null
+  /** Screen rectangle of the canvas-drawn half of the open dialog. */
+  dialogRect: DialogRect | null
   hintIds: ReadonlySet<string>
   searchIds: ReadonlySet<string>
   overlapIds: ReadonlySet<string>
@@ -115,17 +124,21 @@ export class Renderer {
     // through. Bubbles paint their own white fill.
     ctx.clearRect(0, 0, width, height)
 
+    const viewBounds = camera.viewBounds(120)
+    const dragged =
+      view.draggedId === null ? null : this.findBubble(view.draggedId)
+    const editing =
+      view.editingId === null ? null : this.findBubble(view.editingId)
+    const dialogRect = view.dialogRect
+
     ctx.save()
     ctx.translate(width / 2, height / 2)
     ctx.scale(camera.zoom, camera.zoom)
     ctx.translate(-camera.x, -camera.y)
 
-    const viewBounds = camera.viewBounds(120)
-    const dragged =
-      view.draggedId === null ? null : this.findBubble(view.draggedId)
-
     for (const bubble of this.state.bubbles) {
       if (bubble.id === view.draggedId) continue
+      if (dialogRect !== null && bubble.id === view.editingId) continue
       if (!intersects(bubble, viewBounds)) continue
       this.drawBubble(bubble, now, view)
     }
@@ -135,6 +148,42 @@ export class Renderer {
     }
 
     ctx.restore()
+
+    // Dialog effect: dim the board, draw the canvas half of the modal, then
+    // redraw the selected bubble on top so it appears to sit on the modal.
+    if (dialogRect !== null && editing !== null) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)'
+      ctx.fillRect(0, 0, width, height)
+
+      this.drawDialogPanel(dialogRect)
+
+      ctx.save()
+      ctx.translate(width / 2, height / 2)
+      ctx.scale(camera.zoom, camera.zoom)
+      ctx.translate(-camera.x, -camera.y)
+      this.drawBubble(editing, now, view)
+      ctx.restore()
+    }
+  }
+
+  /**
+   * Draw the canvas half of the modal: a white panel with a black border on
+   * the left, top, and bottom. The right side is open so it joins the DOM
+   * dialog seamlessly.
+   */
+  private drawDialogPanel(rect: DialogRect): void {
+    const { ctx } = this
+    const border = 2
+    const width = rect.right - rect.left
+    const height = rect.bottom - rect.top
+
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(rect.left, rect.top, width, height)
+
+    ctx.fillStyle = '#000000'
+    ctx.fillRect(rect.left, rect.top, border, height)
+    ctx.fillRect(rect.left, rect.top, width, border)
+    ctx.fillRect(rect.left, rect.bottom - border, width, border)
   }
 
   /** Keep the CSS background tile anchored to world space. */

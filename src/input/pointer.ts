@@ -1,7 +1,7 @@
 import type { Vec2 } from '../game/types.ts'
 import type { PhysicsWorld } from '../physics/world.ts'
 import type { Camera } from '../render/camera.ts'
-import type { RenderState } from '../render/renderer.ts'
+import type { RenderState, DialogRect } from '../render/renderer.ts'
 
 export interface PointerCallbacks {
   /** Called on drop when the dragged bubble is within reach of another. */
@@ -35,6 +35,7 @@ export class PointerController {
   private lastScreen: Vec2 = { x: 0, y: 0 }
   private hoveredId: string | null = null
   private editingId: string | null = null
+  private dialogRect: DialogRect | null = null
 
   private readonly hintIds = new Set<string>()
   private readonly searchIds = new Set<string>()
@@ -74,6 +75,7 @@ export class PointerController {
       hoveredId: this.hoveredId,
       draggedId: this.world.draggedId,
       editingId: this.editingId,
+      dialogRect: this.dialogRect,
       hintIds: this.hintIds,
       searchIds: this.searchIds,
       overlapIds: this.world.getOverlapIds(),
@@ -83,6 +85,11 @@ export class PointerController {
   /** Highlight the bubble whose editor is open with the search ring. */
   setEditingId(id: string | null): void {
     this.editingId = id
+  }
+
+  /** Screen rectangle for the canvas-drawn half of the open dialog. */
+  setDialogRect(rect: DialogRect | null): void {
+    this.dialogRect = rect
   }
 
   setHintIds(ids: Iterable<string>): void {

@@ -5,6 +5,8 @@ export interface WordDialogOptions {
 
 export interface WordDialog {
   element: HTMLElement
+  /** The dialog box itself, used to measure the attached panel. */
+  box: HTMLElement
   focus(): void
   close(): void
 }
@@ -17,9 +19,9 @@ export interface WordDialog {
  */
 export function createWordDialog(options: WordDialogOptions): WordDialog {
   const element = document.createElement('div')
-  element.className = 'dialog-backdrop'
+  element.className = 'dialog-backdrop dialog-backdrop-clear'
   element.innerHTML = `
-    <div class="dialog dialog-compact" role="dialog" aria-modal="true" aria-label="Look up word">
+    <div class="dialog dialog-compact dialog-attached" role="dialog" aria-modal="true" aria-label="Look up word">
       <p class="dialog-word" data-field="word"></p>
       <div class="dialog-actions dialog-actions-stack">
         <a class="dialog-button dialog-button-external" data-action="duckduckgo" target="_blank" rel="noopener noreferrer">Search on DuckDuckGo</a>
@@ -29,6 +31,7 @@ export function createWordDialog(options: WordDialogOptions): WordDialog {
   `
 
   const word = requireElement<HTMLElement>(element, '[data-field="word"]')
+  const box = requireElement<HTMLElement>(element, '.dialog')
   const duckduckgo = requireElement<HTMLAnchorElement>(
     element,
     '[data-action="duckduckgo"]',
@@ -89,6 +92,7 @@ export function createWordDialog(options: WordDialogOptions): WordDialog {
 
   return {
     element,
+    box,
     focus(): void {
       duckduckgo.focus()
     },

@@ -3,199 +3,265 @@ import { loadCategories } from './data/load.ts'
 import { validateCategories } from './data/validate.ts'
 import { createGame } from './game/createGame.ts'
 import { INITIAL_ZOOM } from './game/constants.ts'
+import { shuffleBubbles } from './game/layout.ts'
 import { tryMerge } from './game/merge.ts'
 import { clearSave, loadGame, saveGame } from './game/persistence.ts'
 import { getProgress } from './game/progress.ts'
+import type { Bubble } from './game/types.ts'
 import { checkWin } from './game/win.ts'
 import { PointerController } from './input/pointer.ts'
 import { PhysicsWorld } from './physics/world.ts'
 import { Camera } from './render/camera.ts'
 import { Renderer } from './render/renderer.ts'
 import { createBubbleDialog } from './ui/bubbleDialog.ts'
+import { createConfirmDialog } from './ui/confirmDialog.ts'
+import { formatErrorDetail, showFatalError } from './ui/fatalError.ts'
 import { createHud } from './ui/hud.ts'
 import { createSearch, type Search } from './ui/search.ts'
+import { createWordDialog } from './ui/wordDialog.ts'
 
 const app = document.querySelector<HTMLDivElement>('#app')
 if (app === null) {
   throw new Error('Missing #app root element.')
 }
 
-const categories = loadCategories()
-const validation = validateCategories(categories)
-
-if (!validation.ok) {
-  const error = document.createElement('pre')
-  error.className = 'fatal'
-  error.textContent = validation.issues
-    .map((issue) => `[${issue.code}] ${issue.message}`)
-    .join('\n')
-  app.replaceChildren(error)
-  throw new Error('Invalid category configuration.')
+const loadConfig = () => {
+  try {
+    return loadCategories()
+  } catch (error) {
+    showFatalError(app, {
+      title: 'Could not load the categories',
+      message:
+        'The category file could not be read. This usually means there is a syntax error in src/data/categories.yaml.',
+      detail: formatErrorDetail(error),
+    })
+    return null
+  }
 }
 
-const saved = loadGame(categories.categories)
-const state = saved ?? createGame({ categories: categories.categories })
-const world = new PhysicsWorld(state)
-const camera = new Camera(world.bounds)
+const bootstrap = (): void => {
+  const categories = loadConfig()
+  if (categories === null) return
 
-// Persist a freshly created board so a reload restores the same layout.
-if (saved === null) saveGame(state)
+  const validation = validateCategories(categories)
 
-app.replaceChildren()
+  if (!validation.ok) {
+    showFatalError(app, {
+      title: 'The category configuration is invalid',
+      message:
+        'The game needs exactly 20 enabled categories, each with 20 unique items.',
+      detail: validation.issues
+        .map((issue) => `[${issue.code}] ${issue.message}`)
+        .join('\n'),
+    })
+    return
+  }
 
-const canvas = document.createElement('canvas')
-canvas.className = 'game-canvas'
-app.append(canvas)
+  const saved = loadGame(categories.categories)
+  const state = saved ?? createGame({ categories: categories.categories })
+  const world = new PhysicsWorld(state)
+  const camera = new Camera(world.bounds)
 
-const renderer = new Renderer(canvas, state, camera, world)
+  // Persist a freshly created board so a reload restores the same layout.
+  if (saved === null) saveGame(state)
 
-let search: Search | null = null
+  app.replaceChildren()
 
-const openBubbleDialog = (bubbleId: string): void => {
-  const bubble = state.bubbles.find((candidate) => candidate.id === bubbleId)
-  if (bubble === undefined) return
+  const canvas = document.createElement('canvas')
+  canvas.className = 'game-canvas'
+  app.append(canvas)
 
-  const dialog = createBubbleDialog({
-    bubble,
-    onSave(result) {
-      bubble.label = result.label
-      bubble.hue = result.hue
-      if (result.reveal) bubble.revealed = true
-      saveGame(state)
-      search?.refresh()
-    },
-    onCancel() {
-      // Nothing to apply; the dialog closes itself.
-    },
-  })
+  const renderer = new Renderer(canvas, state, camera, world)
 
-  app.append(dialog.element)
-  dialog.focus()
-}
+  let search: Search | null = null
 
-const input = new PointerController(canvas, camera, world, {
-  onMergeAttempt(draggedId, targetId) {
-    const result = tryMerge(state, draggedId, targetId)
+  const openWordDialog = (bubble: Bubble): void => {
+    const word = state.words.get(bubble.wordIds[0])
+    if (word === undefined) return
 
-    if (result.kind === 'merged') {
-      world.onMerge(result.bubble.id)
-      checkWin(state)
-    } else if (result.kind === 'rejected') {
-      world.onReject(draggedId, targetId)
-    } else {
-      world.resolve()
+    const dialog = createWordDialog({
+      word: word.text,
+      onClose() {
+        input.setEditingId(null)
+      },
+    })
+
+    input.setEditingId(bubble.id)
+    app.append(dialog.element)
+    dialog.focus()
+  }
+
+  const openBubbleDialog = (bubbleId: string): void => {
+    const bubble = state.bubbles.find((candidate) => candidate.id === bubbleId)
+    if (bubble === undefined) return
+
+    // Single words cannot be named or coloured; offer external lookups instead.
+    if (bubble.wordIds.length < 2) {
+      openWordDialog(bubble)
+      return
     }
 
-    search?.refresh()
-    saveGame(state)
-  },
-  onBubbleDoubleClick(bubbleId) {
-    openBubbleDialog(bubbleId)
-  },
-})
+    const dialog = createBubbleDialog({
+      bubble,
+      onChange(result) {
+        bubble.label = result.label
+        bubble.hue = result.hue
+        if (result.reveal) bubble.revealed = true
+        saveGame(state)
+        search?.refresh()
+      },
+      onClose() {
+        input.setEditingId(null)
+      },
+    })
 
-const hud = createHud({
-  onCenter: () => camera.fitToBubbles(state.bubbles, 80),
-  onNewGame: () => {
-    clearSave()
-    window.location.reload()
-  },
-})
+    input.setEditingId(bubble.id)
+    app.append(dialog.element)
+    dialog.focus()
+  }
 
-search = createSearch({ state, camera, pointer: input })
-hud.bar.append(search.element)
-hud.element.append(search.overlay)
-app.append(hud.element)
+  const input = new PointerController(canvas, camera, world, {
+    onMergeAttempt(draggedId, targetId) {
+      const result = tryMerge(state, draggedId, targetId)
 
-if (import.meta.env.DEV) {
-  Object.assign(window, {
-    game20x20: {
-      state,
-      world,
-      camera,
-      renderer,
-      input,
-      search,
-      save: () => saveGame(state),
+      if (result.kind === 'merged') {
+        world.onMerge(result.bubble.id)
+        checkWin(state)
+      } else if (result.kind === 'rejected') {
+        world.onReject(draggedId, targetId)
+      } else {
+        world.resolve()
+      }
+
+      search?.refresh()
+      saveGame(state)
+    },
+    onBubbleDoubleClick(bubbleId) {
+      openBubbleDialog(bubbleId)
     },
   })
 
-  if (new URLSearchParams(window.location.search).has('tune')) {
-    void import('./ui/tuning.ts').then(({ createTuningPanel }) => {
-      app.append(createTuningPanel(world.config, () => world.resolve()))
+  const hud = createHud({
+    onCenter: () => camera.focusOnCenter(),
+    onShuffle: () => {
+      shuffleBubbles(state.bubbles)
+      world.resolve()
+      search?.refresh()
+      saveGame(state)
+    },
+    onNewGame: () => {
+      const dialog = createConfirmDialog({
+        title: 'New game',
+        message: 'Are you sure? All your progress will be erased.',
+        confirmLabel: 'New game',
+        onConfirm: () => {
+          clearSave()
+          window.location.reload()
+        },
+      })
+
+      app.append(dialog.element)
+      dialog.focus()
+    },
+  })
+
+  search = createSearch({ state, camera, pointer: input })
+  hud.bar.append(search.element)
+  hud.element.append(search.overlay)
+  app.append(hud.element)
+
+  if (import.meta.env.DEV) {
+    Object.assign(window, {
+      game20x20: {
+        state,
+        world,
+        camera,
+        renderer,
+        input,
+        search,
+        save: () => saveGame(state),
+      },
     })
+
+    if (new URLSearchParams(window.location.search).has('tune')) {
+      void import('./ui/tuning.ts').then(({ createTuningPanel }) => {
+        app.append(createTuningPanel(world.config, () => world.resolve()))
+      })
+    }
   }
-}
 
-let hasFitted = false
+  let hasFitted = false
 
-function fitOnce(): void {
-  if (
-    !hasFitted &&
-    camera.viewportWidth > 1 &&
-    camera.viewportHeight > 1
-  ) {
-    camera.fitToBubbles(state.bubbles, 80, INITIAL_ZOOM)
-    hasFitted = true
+  function fitOnce(): void {
+    if (
+      !hasFitted &&
+      camera.viewportWidth > 1 &&
+      camera.viewportHeight > 1
+    ) {
+      camera.fitToBubbles(state.bubbles, 80, INITIAL_ZOOM)
+      hasFitted = true
+    }
   }
-}
 
-function resize(): void {
+  function resize(): void {
+    renderer.resize()
+    fitOnce()
+  }
+
   renderer.resize()
-  fitOnce()
-}
 
-renderer.resize()
-
-if (typeof ResizeObserver !== 'undefined') {
-  const observer = new ResizeObserver(resize)
-  observer.observe(canvas)
-} else {
-  window.addEventListener('resize', resize)
-}
-
-requestAnimationFrame(resize)
-
-let lastTime = performance.now()
-let accumulator = 0
-
-function frame(now: number): void {
-  const elapsed = Math.min((now - lastTime) / 1000, 0.1)
-  lastTime = now
-  accumulator += elapsed
-
-  let steps = 0
-  while (
-    accumulator >= world.config.timestep &&
-    steps < world.config.maxSubsteps
-  ) {
-    world.step(world.config.timestep)
-    accumulator -= world.config.timestep
-    steps += 1
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(resize)
+    observer.observe(canvas)
+  } else {
+    window.addEventListener('resize', resize)
   }
 
-  if (steps === world.config.maxSubsteps) {
-    // Drop the backlog rather than spiralling if the tab was throttled.
-    accumulator = 0
+  requestAnimationFrame(resize)
+
+  let lastTime = performance.now()
+  let accumulator = 0
+
+  function frame(now: number): void {
+    const elapsed = Math.min((now - lastTime) / 1000, 0.1)
+    lastTime = now
+    accumulator += elapsed
+
+    let steps = 0
+    while (
+      accumulator >= world.config.timestep &&
+      steps < world.config.maxSubsteps
+    ) {
+      world.step(world.config.timestep)
+      accumulator -= world.config.timestep
+      steps += 1
+    }
+
+    if (steps === world.config.maxSubsteps) {
+      // Drop the backlog rather than spiralling if the tab was throttled.
+      accumulator = 0
+    }
+
+    camera.update(elapsed)
+    renderer.render(now, input.getRenderState())
+    search?.update()
+    hud.update(getProgress(state))
+    requestAnimationFrame(frame)
   }
 
-  camera.update(elapsed)
-  renderer.render(now, input.getRenderState())
-  search?.update()
-  hud.update(getProgress(state))
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      saveGame(state)
+    } else {
+      lastTime = performance.now()
+      accumulator = 0
+    }
+  })
+
+  // `pagehide` is the reliable unload hook on mobile and in the back/forward cache.
+  window.addEventListener('pagehide', () => saveGame(state))
+
   requestAnimationFrame(frame)
 }
 
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    saveGame(state)
-  } else {
-    lastTime = performance.now()
-    accumulator = 0
-  }
-})
-
-// `pagehide` is the reliable unload hook on mobile and in the back/forward cache.
-window.addEventListener('pagehide', () => saveGame(state))
-
-requestAnimationFrame(frame)
+bootstrap()

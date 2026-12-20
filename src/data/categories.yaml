@@ -94,15 +94,15 @@ categories:
     enabled: true
     items:
       - "Imp"
-      - "Spy"
+      - "Savant"
       - "Wraith"
       - "Washerwoman"
-      - "Chef"
+      - "Po"
       - "Witch"
       - "Pit Hag"
       - "Amnesiac"
       - "Dreamer"
-      - "Acrobat"
+      - "Slayer"
       - "Damsel"
       - "Heretic"
       - "Noble"
@@ -288,7 +288,7 @@ categories:
 
   - id: important-documents
     name: "Important Documents"
-    enabled: true
+    enabled: false
     items:
       - "Contract"
       - "Deed"
@@ -338,7 +338,7 @@ categories:
 
   - id: toolbox-contents
     name: "Toolbox Contents"
-    enabled: true
+    enabled: false
     items:
       - "Hammer"
       - "Screwdriver"
@@ -564,7 +564,7 @@ categories:
   # Disabled for now: time-sensitive and needs fact-checking.
   - id: heads-of-state-2026
     name: "2026 Heads of State"
-    enabled: false
+    enabled: true
     items:
       - "Bart de Wever"
       - "Mark Carney"
@@ -662,3 +662,27 @@ categories:
       - "OpenWrt"
       - "LineageOS"
       - "Talos"
+  - id: disco-elysium-characters
+    name: Disco Elysium Characters
+    enabled: true
+    items:
+      - Kim Kitsuragi
+      - Garte
+      - Sylvie
+      - Gary, the Cryptofacist
+      - Gaston Martin
+      - Joyce Leyton-Messier
+      - René Arnoux
+      - Everart Claire
+      - Jean-Luc Measurehead
+      - Titus Harie
+      - Cindy the Skull
+      - Lillienne, the Net Picker
+      - Egg Head
+      - Noid
+      - Soona, the Programmer
+      - Dolores Dei
+      - Klaasje Amandou
+      - Cuno
+      - Cunoesse
+      - Harry Do Buis

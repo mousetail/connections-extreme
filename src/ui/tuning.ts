@@ -27,6 +27,13 @@ const SLIDERS: SliderSpec[] = [
     step: 0.05,
   },
   {
+    key: 'solverPasses',
+    label: 'Solver passes',
+    min: 1,
+    max: 6,
+    step: 1,
+  },
+  {
     key: 'targetGapFactor',
     label: 'Target gap (× radius)',
     min: 0,
@@ -48,11 +55,11 @@ const SLIDERS: SliderSpec[] = [
     step: 0.1,
   },
   {
-    key: 'overlapTolerance',
-    label: 'Overlap tolerance',
-    min: 0,
-    max: 20,
-    step: 0.5,
+    key: 'mergeCenterFactor',
+    label: 'Merge zone (× radius)',
+    min: 0.1,
+    max: 1,
+    step: 0.05,
   },
   {
     key: 'rejectVibrationDuration',

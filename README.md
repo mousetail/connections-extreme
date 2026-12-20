@@ -37,6 +37,20 @@ npm run test:watch           # run unit tests in watch mode
 npm run validate:categories  # validate the YAML category config
 ```
 
+## Controls
+
+- **Drag** a bubble onto another to try to merge them. A merge only happens
+  when the dragged bubble's centre is near the target's centre; otherwise the
+  board redistributes and the mistake counter goes up.
+- **Double-click** a group (2+ words) to name it and choose its colour.
+- **Double-click** a single word to look it up on DuckDuckGo or Wikipedia
+  (both open in a new tab).
+- **Scroll** to zoom, **drag the background** to pan.
+- **Center** (crosshair icon) pans back to the middle of the board without
+  changing the zoom.
+- **Shuffle** rearranges every bubble into a new random layout.
+- **New game** asks for confirmation, then clears the save and starts over.
+
 ## Tuning physics
 
 The board is solved with position-based constraint relaxation over the
@@ -53,9 +67,15 @@ uniform lattice and gaps inside the structure close. Neighbour detection uses
 
 All feel-related values live in `src/physics/config.ts`:
 
-- `solverIterations` / `solverRelaxation` — how hard the solver works per solve.
+- `solverIterations` / `solverRelaxation` — how hard the solver works per pass.
+- `solverPasses` — full solver passes per solve (default 3). Each pass rebuilds
+  the neighbour graph, which clears overlaps a single pass can leave behind when
+  a bubble is pushed into a new neighbourhood (notably after a rejected merge).
 - `targetGapFactor` — the ideal surface gap between neighbours, in multiples of
   the default bubble radius (default 2.5, in the middle of the 2–3 band).
+- `mergeCenterFactor` — how close a dragged bubble's centre must be to another
+  bubble's centre to merge, as a fraction of the target's radius (default 0.5,
+  the inner half). Brushing past another bubble never merges.
 - `animationSpeed` / `animationSnapDistance` — how quickly bubbles ease to their
   solved targets.
 
@@ -87,12 +107,20 @@ The search box matches words inside bubbles and the labels you give bubbles.
 Matching is case-insensitive, diacritic-insensitive, and substring-based, so
 `chichen` finds `Chichén Itzá`.
 
+- Press `Ctrl+F` (or `Cmd+F` on macOS) to jump to the search box, or just
+  start typing anywhere on the board. Typing starts a new query.
 - Matching bubbles that are on screen get a blue ring.
 - Off-screen matches get an arrow on the viewport edge. Click an arrow to pan to
   that bubble.
 - Press Enter to pan to the next off-screen match; repeated Enter cycles.
+- If a query is extended into a typo, Enter falls back to the last single match
+  (for example, `savantt` still navigates to `savant`).
 - More than 10 matches are hidden until you type more.
-- The last 3 committed searches are shown next to the box, and the dropdown
+- The search border turns red when there are no matches.
+- Only searches with a useful number of matches are saved to history. Too many
+  matches and zero matches are ignored; a typo fallback saves the previous
+  valid query instead.
+- The last 3 committed searches are shown below the box, and the dropdown
   lists the full history. History is stored in `localStorage` under
   `20by20.searches`.
 

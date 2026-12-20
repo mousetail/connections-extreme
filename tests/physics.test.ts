@@ -173,37 +173,54 @@ describe('PhysicsWorld', () => {
     expect(afterOne).toBeGreaterThan(target)
   })
 
-  it('finds the closest overlapping bubble', () => {
+  it('finds the closest bubble whose centre is in the merge zone', () => {
     const a = makeBubble('a', 'a', 0, 0)
     const b = makeBubble('b', 'a', 40, 0)
     const c = makeBubble('c', 'a', 60, 0)
     const world = new PhysicsWorld(makeState([a, b, c]))
 
-    // Force an overlap after the startup solve.
+    // Force positions after the startup solve: `b` is inside `a`'s merge
+    // zone, while `c` overlaps `a`'s body but is too far from its centre.
     a.position = { x: 0, y: 0 }
-    b.position = { x: 40, y: 0 }
-    c.position = { x: 60, y: 0 }
+    b.position = { x: 8, y: 0 }
+    c.position = { x: 20, y: 0 }
 
-    expect(world.findOverlapTarget(a.id)).toBe(b.id)
+    expect(world.findMergeTarget(a.id)).toBe(b.id)
   })
 
-  it('returns no target when nothing overlaps', () => {
+  it('returns no target when the drop is not near another centre', () => {
     const a = makeBubble('a', 'a', 0, 0)
     const b = makeBubble('b', 'a', 100, 0)
     const world = new PhysicsWorld(makeState([a, b]))
 
-    expect(world.findOverlapTarget(a.id)).toBeNull()
+    expect(world.findMergeTarget(a.id)).toBeNull()
   })
 
-  it('tracks overlapping bubbles for highlighting', () => {
+  it('does not merge when only the bodies overlap', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 40, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    // Bodies overlap (40 < 22 + 22) but the centres are far apart.
+    a.position = { x: 0, y: 0 }
+    b.position = { x: 40, y: 0 }
+
+    expect(world.findMergeTarget(a.id)).toBeNull()
+
+    world.startDrag(a.id, { x: 0, y: 0 })
+    expect(world.getOverlapIds()).toEqual(new Set())
+    world.endDrag()
+  })
+
+  it('tracks merge-zone bubbles for highlighting', () => {
     const a = makeBubble('a', 'a', 0, 0)
     const b = makeBubble('b', 'a', 40, 0)
     const c = makeBubble('c', 'a', 200, 0)
     const world = new PhysicsWorld(makeState([a, b, c]))
 
-    // Force an overlap after the startup solve.
+    // Force positions after the startup solve.
     a.position = { x: 0, y: 0 }
-    b.position = { x: 40, y: 0 }
+    b.position = { x: 8, y: 0 }
     c.position = { x: 200, y: 0 }
 
     world.startDrag(a.id, { x: 0, y: 0 })
@@ -229,6 +246,47 @@ describe('PhysicsWorld', () => {
     }
 
     expect(distance(a, b)).toBeGreaterThan(a.radius + b.radius)
+  })
+
+  it('pushes a rejected bubble clear of a large group without overlaps', () => {
+    const small = makeBubble('small', 'b', 0, 0)
+    const ring = Array.from({ length: 6 }, (_, index) => {
+      const angle = (index / 6) * Math.PI * 2
+      const distance = 80
+      return makeBubble(
+        `ring-${index}`,
+        'b',
+        Math.cos(angle) * distance,
+        Math.sin(angle) * distance,
+      )
+    })
+    const large = makeBubble('large', 'a', 500, 0, 10)
+    const state = makeState([small, ...ring, large])
+    const world = new PhysicsWorld(state)
+
+    for (let step = 0; step < 300; step += 1) {
+      world.step(world.config.timestep)
+    }
+
+    // Drop the large bubble onto the small one and reject the merge.
+    large.position = { x: small.position.x, y: small.position.y }
+    world.onReject(large.id, small.id)
+
+    for (let step = 0; step < 600; step += 1) {
+      world.step(world.config.timestep)
+    }
+
+    for (let i = 0; i < state.bubbles.length; i += 1) {
+      for (let j = i + 1; j < state.bubbles.length; j += 1) {
+        const a = state.bubbles[i]
+        const b = state.bubbles[j]
+        const d = Math.hypot(
+          a.position.x - b.position.x,
+          a.position.y - b.position.y,
+        )
+        expect(d).toBeGreaterThanOrEqual(a.radius + b.radius - 0.5)
+      }
+    }
   })
 
   it('sets a merge pulse effect', () => {

@@ -199,14 +199,18 @@ function restoreBubble(
 
   seenBubbles.add(raw.id)
 
+  // Names and colours only apply to groups. Older saves may contain them on a
+  // single word, so drop them here to keep the invariant.
+  const isGroup = wordIds.length >= 2
+
   return {
     id: raw.id,
     categoryId: raw.categoryId,
     wordIds,
     position: { x: raw.x, y: raw.y },
     radius: radiusForWordCount(wordIds.length),
-    label: raw.label,
-    hue: raw.hue,
+    label: isGroup ? raw.label : null,
+    hue: isGroup ? raw.hue : null,
     revealed: raw.revealed,
   }
 }

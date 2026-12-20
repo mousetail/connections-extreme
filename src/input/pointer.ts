@@ -34,6 +34,7 @@ export class PointerController {
   private startScreen: Vec2 = { x: 0, y: 0 }
   private lastScreen: Vec2 = { x: 0, y: 0 }
   private hoveredId: string | null = null
+  private editingId: string | null = null
 
   private readonly hintIds = new Set<string>()
   private readonly searchIds = new Set<string>()
@@ -72,10 +73,16 @@ export class PointerController {
     return {
       hoveredId: this.hoveredId,
       draggedId: this.world.draggedId,
+      editingId: this.editingId,
       hintIds: this.hintIds,
       searchIds: this.searchIds,
       overlapIds: this.world.getOverlapIds(),
     }
+  }
+
+  /** Highlight the bubble whose editor is open with the search ring. */
+  setEditingId(id: string | null): void {
+    this.editingId = id
   }
 
   setHintIds(ids: Iterable<string>): void {
@@ -153,7 +160,7 @@ export class PointerController {
       this.canvas.classList.remove('dragging')
 
       if (draggedId !== null) {
-        const targetId = this.world.findOverlapTarget(draggedId)
+        const targetId = this.world.findMergeTarget(draggedId)
         if (targetId !== null) {
           this.callbacks.onMergeAttempt(draggedId, targetId)
         } else {

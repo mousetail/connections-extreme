@@ -197,6 +197,24 @@ describe('saveGame / loadGame', () => {
     expect(restored?.bubbles[0].radius).toBeCloseTo(BASE_BUBBLE_RADIUS)
   })
 
+  it('drops names and colours from single-word bubbles', () => {
+    const categories = makeCategories(2, 2)
+    const state = createGame({ categories, seed: 1 })
+    const storage = new MemoryStorage()
+    saveGame(state, storage)
+
+    const saved = readSaved(storage)
+    const bubbles = saved.bubbles as Array<Record<string, unknown>>
+    bubbles[0].label = 'Stale name'
+    bubbles[0].hue = 120
+    storage.setItem(SAVE_KEY, JSON.stringify(saved))
+
+    const restored = loadGame(categories, storage)
+    expect(restored).not.toBeNull()
+    expect(restored?.bubbles[0].label).toBeNull()
+    expect(restored?.bubbles[0].hue).toBeNull()
+  })
+
   it('clearSave removes the stored game', () => {
     const categories = makeCategories(2, 2)
     const state = createGame({ categories, seed: 1 })

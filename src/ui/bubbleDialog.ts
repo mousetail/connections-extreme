@@ -2,6 +2,9 @@ import { WORDS_PER_CATEGORY } from '../game/constants.ts'
 import type { Bubble } from '../game/types.ts'
 import { borderColor } from '../render/colors.ts'
 
+/** Evenly spaced hues offered by the colour swatches. */
+const SWATCH_HUES = Array.from({ length: 8 }, (_, index) => index * 45)
+
 export interface BubbleDialogResult {
   label: string | null
   hue: number
@@ -10,8 +13,10 @@ export interface BubbleDialogResult {
 
 export interface BubbleDialogOptions {
   bubble: Bubble
-  onSave(result: BubbleDialogResult): void
-  onCancel(): void
+  /** Called whenever the player edits the name or colour, or reveals. */
+  onChange(result: BubbleDialogResult): void
+  /** Called when the dialog closes. */
+  onClose?(): void
 }
 
 export interface BubbleDialog {
@@ -21,9 +26,11 @@ export interface BubbleDialog {
 }
 
 /**
- * Modal for naming a bubble, choosing its hue, and (when full) revealing the
- * hidden category name. The dialog only reports the chosen values; the caller
- * applies them to the model and persists the game.
+ * Compact modal for naming a group and choosing its hue.
+ *
+ * Changes are applied live as the player types or picks a colour, so there are
+ * no Save/Cancel buttons. Escape, Enter, or a click on the backdrop closes the
+ * dialog.
  */
 export function createBubbleDialog(
   options: BubbleDialogOptions,
@@ -35,9 +42,7 @@ export function createBubbleDialog(
   const element = document.createElement('div')
   element.className = 'dialog-backdrop'
   element.innerHTML = `
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bubble-dialog-title">
-      <h2 class="dialog-title" id="bubble-dialog-title">Edit bubble</h2>
-      <p class="dialog-subtitle">${wordCount} ${wordCount === 1 ? 'word' : 'words'}</p>
+    <div class="dialog dialog-compact" role="dialog" aria-modal="true" aria-label="Edit bubble">
       <div class="dialog-body">
         <label class="dialog-field">
           <span class="dialog-label">Name</span>
@@ -46,17 +51,12 @@ export function createBubbleDialog(
         <div class="dialog-field">
           <span class="dialog-label">Colour</span>
           <div class="dialog-colour">
-            <span class="dialog-preview" data-field="preview"></span>
-            <input class="dialog-range" type="range" min="0" max="359" step="1" data-field="hue" aria-label="Hue" />
-            <span class="dialog-hue-value" data-field="hue-value"></span>
+            <div class="dialog-swatches" data-field="swatches" role="group" aria-label="Colour"></div>
           </div>
         </div>
       </div>
-      <div class="dialog-actions">
-        <button type="button" class="dialog-button" data-action="reveal" hidden>Reveal category</button>
-        <span class="dialog-spacer"></span>
-        <button type="button" class="dialog-button" data-action="cancel">Cancel</button>
-        <button type="button" class="dialog-button dialog-button-primary" data-action="save">Save</button>
+      <div class="dialog-actions" data-field="actions" hidden>
+        <button type="button" class="dialog-button" data-action="reveal">Reveal category</button>
       </div>
     </div>
   `
@@ -65,49 +65,60 @@ export function createBubbleDialog(
     element,
     '[data-field="label"]',
   )
-  const hueInput = requireElement<HTMLInputElement>(
-    element,
-    '[data-field="hue"]',
-  )
-  const preview = requireElement<HTMLElement>(element, '[data-field="preview"]')
-  const hueValue = requireElement<HTMLElement>(
-    element,
-    '[data-field="hue-value"]',
-  )
+  const swatches = requireElement<HTMLElement>(element, '[data-field="swatches"]')
+  const actions = requireElement<HTMLElement>(element, '[data-field="actions"]')
   const revealButton = requireElement<HTMLButtonElement>(
     element,
     '[data-action="reveal"]',
   )
-  const saveButton = requireElement<HTMLButtonElement>(
-    element,
-    '[data-action="save"]',
-  )
-  const cancelButton = requireElement<HTMLButtonElement>(
-    element,
-    '[data-action="cancel"]',
-  )
 
   labelInput.value = bubble.label ?? ''
   let hue = bubble.hue ?? defaultHue(bubble)
-  hueInput.value = String(hue)
+  let selected = closestSwatch(hue)
 
-  revealButton.hidden = !isFull || bubble.revealed
-
-  const updatePreview = (): void => {
-    preview.style.borderColor = borderColor(hue, wordCount)
-    hueValue.textContent = `${hue}°`
-  }
-  updatePreview()
-
-  hueInput.addEventListener('input', () => {
-    hue = Number(hueInput.value)
-    updatePreview()
-  })
+  actions.hidden = !isFull || bubble.revealed
 
   const result = (reveal: boolean): BubbleDialogResult => {
     const label = labelInput.value.trim()
     return { label: label === '' ? null : label, hue, reveal }
   }
+
+  const emit = (reveal = false): void => {
+    options.onChange(result(reveal))
+  }
+
+  const swatchButtons = SWATCH_HUES.map((swatchHue) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'dialog-swatch'
+    button.setAttribute('aria-label', `Hue ${swatchHue}`)
+    button.style.background = borderColor(swatchHue, wordCount)
+    swatches.append(button)
+    return button
+  })
+
+  const updateSwatches = (): void => {
+    swatchButtons.forEach((button, index) => {
+      button.setAttribute('aria-pressed', String(index === selected))
+    })
+  }
+
+  swatchButtons.forEach((button, index) => {
+    button.addEventListener('click', () => {
+      hue = SWATCH_HUES[index]
+      selected = index
+      updateSwatches()
+      emit()
+    })
+  })
+
+  updateSwatches()
+
+  // A group without a hue (for example from an older save) gets the stable
+  // default shown in the dialog, so the preview and the bubble agree.
+  if (bubble.hue === null) emit()
+
+  labelInput.addEventListener('input', () => emit())
 
   const previousFocus =
     document.activeElement instanceof HTMLElement
@@ -117,39 +128,28 @@ export function createBubbleDialog(
   const close = (): void => {
     element.remove()
     previousFocus?.focus()
+    options.onClose?.()
   }
 
-  saveButton.addEventListener('click', () => {
-    options.onSave(result(false))
-    close()
-  })
   revealButton.addEventListener('click', () => {
-    options.onSave(result(true))
-    close()
-  })
-  cancelButton.addEventListener('click', () => {
-    options.onCancel()
+    emit(true)
     close()
   })
 
   element.addEventListener('pointerdown', (event) => {
-    if (event.target === element) {
-      options.onCancel()
-      close()
-    }
+    if (event.target === element) close()
   })
 
   element.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault()
-      options.onCancel()
       close()
       return
     }
 
     if (event.key === 'Enter' && event.target === labelInput) {
       event.preventDefault()
-      saveButton.click()
+      close()
       return
     }
 
@@ -196,7 +196,16 @@ function focusableElements(root: ParentNode): HTMLElement[] {
     root.querySelectorAll<HTMLElement>(
       'button:not([hidden]), input, [tabindex]:not([tabindex="-1"])',
     ),
-  ).filter((element) => !element.hasAttribute('disabled'))
+  ).filter(
+    (element) =>
+      !element.hasAttribute('disabled') && element.closest('[hidden]') === null,
+  )
+}
+
+/** Index of the swatch closest to `hue`. */
+function closestSwatch(hue: number): number {
+  const normalized = ((hue % 360) + 360) % 360
+  return Math.round(normalized / 45) % SWATCH_HUES.length
 }
 
 /** Stable default hue for a bubble that has not been coloured yet. */

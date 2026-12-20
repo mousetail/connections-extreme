@@ -26,6 +26,13 @@ export interface PhysicsConfig {
    * overshoot when many constraints interact.
    */
   solverRelaxation: number
+  /**
+   * Full solver passes per solve. Each pass rebuilds the neighbour graph from
+   * the previous result, so a bubble pushed into a new neighbourhood is
+   * resolved instead of being left overlapping. This matters most after a
+   * rejected merge, when the dragged bubble starts deep inside another one.
+   */
+  solverPasses: number
 
   /**
    * Ideal surface gap between Voronoi neighbours, as a multiple of the default
@@ -38,8 +45,13 @@ export interface PhysicsConfig {
   /** Distance below which a bubble snaps to its target. */
   animationSnapDistance: number
 
-  /** Extra reach beyond touching that still counts as an overlap. */
-  overlapTolerance: number
+  /**
+   * How close the dragged bubble's centre must be to another bubble's centre
+   * before a drop merges, as a fraction of the target's radius. `0.5` means the
+   * centre must land inside the inner half of the target, so brushing past the
+   * edge of a bubble never merges by accident.
+   */
+  mergeCenterFactor: number
 
   /** Duration of the rejection vibration, in seconds. */
   rejectVibrationDuration: number
@@ -56,13 +68,14 @@ export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
 
   solverIterations: 20,
   solverRelaxation: 0.6,
+  solverPasses: 3,
 
   targetGapFactor: 2.5,
 
   animationSpeed: 9,
   animationSnapDistance: 0.5,
 
-  overlapTolerance: 0,
+  mergeCenterFactor: 0.5,
 
   rejectVibrationDuration: 0.4,
   mergePulseDuration: 0.3,

@@ -1,6 +1,7 @@
 import type { Bubble, GameState } from '../game/types.ts'
 import type { Bounds } from '../physics/bounds.ts'
 import type { PhysicsWorld } from '../physics/world.ts'
+import { backgroundTransform } from './background.ts'
 import type { Camera } from './camera.ts'
 import { bubbleBorderColor } from './colors.ts'
 import {
@@ -9,6 +10,11 @@ import {
   type CircularTextLayout,
   type CircularTextOptions,
 } from './circularText.ts'
+import {
+  STATE_RING_OFFSET,
+  STATE_RING_WIDTH,
+  stateRingColor,
+} from './stateRing.ts'
 import {
   DEFAULT_TEXT_LAYOUT,
   layoutBubbleText,
@@ -19,6 +25,8 @@ import {
 export interface RenderState {
   hoveredId: string | null
   draggedId: string | null
+  /** Bubble whose editor is open; drawn with the search ring. */
+  editingId: string | null
   hintIds: ReadonlySet<string>
   searchIds: ReadonlySet<string>
   overlapIds: ReadonlySet<string>
@@ -27,7 +35,6 @@ export interface RenderState {
 export interface RendererOptions {
   textLayout?: TextLayoutOptions
   circularText?: CircularTextOptions
-  backgroundColor?: string
 }
 
 interface CachedLayout {
@@ -58,7 +65,6 @@ export class Renderer {
   private readonly world: PhysicsWorld
   private readonly textLayout: TextLayoutOptions
   private readonly circularText: CircularTextOptions
-  private readonly backgroundColor: string
   private readonly layouts = new Map<string, CachedLayout>()
   private readonly labelLayouts = new Map<string, CachedLabelLayout>()
 
@@ -83,7 +89,6 @@ export class Renderer {
     this.world = world
     this.textLayout = options.textLayout ?? DEFAULT_TEXT_LAYOUT
     this.circularText = options.circularText ?? DEFAULT_CIRCULAR_TEXT
-    this.backgroundColor = options.backgroundColor ?? '#ffffff'
   }
 
   /** Match the backing store to the CSS size and device pixel ratio. */
@@ -103,9 +108,12 @@ export class Renderer {
     const width = camera.viewportWidth
     const height = camera.viewportHeight
 
+    this.updateBackground()
+
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
-    ctx.fillStyle = this.backgroundColor
-    ctx.fillRect(0, 0, width, height)
+    // Keep the canvas transparent so the repeating page background shows
+    // through. Bubbles paint their own white fill.
+    ctx.clearRect(0, 0, width, height)
 
     ctx.save()
     ctx.translate(width / 2, height / 2)
@@ -127,6 +135,13 @@ export class Renderer {
     }
 
     ctx.restore()
+  }
+
+  /** Keep the CSS background tile anchored to world space. */
+  private updateBackground(): void {
+    const transform = backgroundTransform(this.camera)
+    this.canvas.style.backgroundSize = `${transform.size}px ${transform.size}px`
+    this.canvas.style.backgroundPosition = `${transform.offsetX}px ${transform.offsetY}px`
   }
 
   private drawBubble(bubble: Bubble, now: number, view: RenderState): void {
@@ -207,15 +222,23 @@ export class Renderer {
     if (isHovered && !isDragged) {
       this.drawRing(x, y, radius + 2 / zoom, 'rgba(0, 0, 0, 0.25)', 2 / zoom)
     }
-    if (view.overlapIds.has(bubble.id)) {
-      this.drawRing(x, y, radius + 5 / zoom, '#e11d48', 3 / zoom)
+
+    const stateRing = stateRingColor({
+      overlap: view.overlapIds.has(bubble.id),
+      search:
+        view.searchIds.has(bubble.id) || view.editingId === bubble.id,
+      hint: view.hintIds.has(bubble.id),
+    })
+    if (stateRing !== null) {
+      this.drawRing(
+        x,
+        y,
+        radius + STATE_RING_OFFSET / zoom,
+        stateRing,
+        STATE_RING_WIDTH / zoom,
+      )
     }
-    if (view.hintIds.has(bubble.id)) {
-      this.drawRing(x, y, radius + 4 / zoom, '#f59e0b', 3 / zoom)
-    }
-    if (view.searchIds.has(bubble.id)) {
-      this.drawRing(x, y, radius + 7 / zoom, '#2563eb', 3 / zoom)
-    }
+
     if (vibration > 0) {
       this.drawRing(
         x,

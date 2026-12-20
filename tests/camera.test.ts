@@ -122,4 +122,18 @@ describe('Camera', () => {
 
     expect(camera.x).toBeCloseTo(afterPan)
   })
+
+  it('recentres without changing the zoom', () => {
+    const camera = makeCamera(800, 600)
+    camera.zoom = 2
+    camera.x = 500
+    camera.y = -500
+
+    camera.focusOnCenter()
+    for (let step = 0; step < 100; step += 1) camera.update(0.1)
+
+    expect(camera.x).toBeCloseTo(0)
+    expect(camera.y).toBeCloseTo(0)
+    expect(camera.zoom).toBeCloseTo(2)
+  })
 })

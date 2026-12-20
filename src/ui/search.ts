@@ -20,6 +20,9 @@ import {
   spreadArrows,
   type SearchArrow,
 } from './searchLayout.ts'
+import { resolveSearchCommit } from './searchCommit.ts'
+import type { LastMatch } from './searchFallback.ts'
+import { searchShortcut } from './searchShortcut.ts'
 
 export interface SearchOptions {
   state: GameState
@@ -63,7 +66,7 @@ export function createSearch(options: SearchOptions): Search {
   const element = document.createElement('div')
   element.className = 'search'
   element.innerHTML = `
-    <div class="search-row">
+    <div class="search-bar">
       <input
         class="search-input"
         type="search"
@@ -73,7 +76,6 @@ export function createSearch(options: SearchOptions): Search {
         spellcheck="false"
         enterkeyhint="search"
       />
-      <div class="search-recents" data-field="recents"></div>
       <button
         type="button"
         class="search-dropdown-toggle"
@@ -84,12 +86,7 @@ export function createSearch(options: SearchOptions): Search {
         hidden
       >▾</button>
     </div>
-    <span
-      class="search-status"
-      data-field="status"
-      role="status"
-      aria-live="polite"
-    ></span>
+    <div class="search-recents" data-field="recents"></div>
     <div class="search-dropdown" id="search-history" data-field="dropdown" hidden></div>
   `
 
@@ -106,7 +103,6 @@ export function createSearch(options: SearchOptions): Search {
     element,
     '[data-field="dropdown"]',
   )
-  const status = requireElement<HTMLElement>(element, '[data-field="status"]')
 
   const overlay = document.createElement('div')
   overlay.className = 'search-arrows'
@@ -115,12 +111,12 @@ export function createSearch(options: SearchOptions): Search {
   let results: SearchResult[] = []
   let query = ''
   let commitIndex = 0
+  let lastMatch: LastMatch | null = null
   const arrowButtons = new Map<string, ArrowButton>()
 
-  const setStatus = (message: string | null): void => {
-    const text = message ?? ''
-    status.textContent = text
-    status.title = text
+  const focusSearch = (): void => {
+    inputElement.focus()
+    inputElement.select()
   }
 
   const isBubbleVisible = (bubble: Bubble): boolean => {
@@ -145,21 +141,30 @@ export function createSearch(options: SearchOptions): Search {
 
     results = searchBubbles(state, query)
 
+    if (lastMatch !== null && !state.bubbles.includes(lastMatch.result.bubble)) {
+      lastMatch = null
+    }
+
+    const hasQuery = normalizeSearchText(query) !== ''
+    const noMatches = hasQuery && results.length === 0
+
+    if (noMatches) {
+      inputElement.setAttribute('aria-invalid', 'true')
+    } else {
+      inputElement.removeAttribute('aria-invalid')
+    }
+
+    if (results.length === 1) {
+      lastMatch = { result: results[0], query }
+    } else if (results.length > 1 || !hasQuery) {
+      lastMatch = null
+    }
+
     const show =
       results.length > 0 && results.length <= MAX_SEARCH_RESULTS
     pointer.setSearchIds(
       show ? results.map((result) => result.bubble.id) : [],
     )
-
-    if (normalizeSearchText(query) === '') {
-      setStatus(null)
-    } else if (results.length === 0) {
-      setStatus('No matches')
-    } else if (results.length > MAX_SEARCH_RESULTS) {
-      setStatus(`Too many matches (${results.length}) — keep typing`)
-    } else {
-      setStatus(null)
-    }
   }
 
   const openDropdown = (): void => {
@@ -221,16 +226,19 @@ export function createSearch(options: SearchOptions): Search {
     if (value === '') return
 
     closeDropdown()
-    recordHistory(value)
     refreshMatches()
 
-    if (results.length === 0 || results.length > MAX_SEARCH_RESULTS) return
+    const outcome = resolveSearchCommit(value, query, results, lastMatch)
+    if (outcome.historyEntry !== null) recordHistory(outcome.historyEntry)
 
-    const count = results.length
+    const matches = outcome.matches
+    if (matches === null) return
+
+    const count = matches.length
 
     for (let offset = 0; offset < count; offset += 1) {
       const index = (commitIndex + offset) % count
-      const bubble = results[index].bubble
+      const bubble = matches[index].bubble
 
       if (!isBubbleVisible(bubble)) {
         camera.focusOn(bubble.position)
@@ -386,6 +394,39 @@ export function createSearch(options: SearchOptions): Search {
 
   inputElement.addEventListener('input', refreshMatches)
 
+  document.addEventListener('keydown', (event) => {
+    const action = searchShortcut(event)
+    if (action === null) return
+
+    const target = event.target
+    const isSearchInput = target === inputElement
+
+    // Let other text fields handle their own typing. Ctrl/Cmd+F still works
+    // from the search box itself so it can select the current query.
+    if (isEditableTarget(target) && !(isSearchInput && action.type === 'focus')) {
+      return
+    }
+
+    // Space activates a focused button; don't turn it into a search query.
+    if (action.type === 'type' && action.text === ' ' && isButtonTarget(target)) {
+      return
+    }
+
+    // Never steal keys from an open modal, such as the bubble editor.
+    if (hasOpenModal()) return
+
+    event.preventDefault()
+
+    if (action.type === 'focus') {
+      focusSearch()
+      return
+    }
+
+    focusSearch()
+    inputElement.setRangeText(action.text, 0, inputElement.value.length, 'end')
+    refreshMatches()
+  })
+
   inputElement.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault()
@@ -426,10 +467,7 @@ export function createSearch(options: SearchOptions): Search {
     overlay,
     refresh: refreshMatches,
     update,
-    focus(): void {
-      inputElement.focus()
-      inputElement.select()
-    },
+    focus: focusSearch,
   }
 }
 
@@ -442,4 +480,21 @@ function requireElement<T extends Element>(
     throw new Error(`Search element not found: ${selector}`)
   }
   return element
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  return target.matches('input, textarea, select')
+}
+
+function isButtonTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    target.closest('button, a[href], summary, [role="button"]') !== null
+  )
+}
+
+function hasOpenModal(): boolean {
+  return document.querySelector('[aria-modal="true"]') !== null
 }

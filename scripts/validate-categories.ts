@@ -21,6 +21,10 @@ try {
 } catch (error) {
   console.error(`Could not parse ${configPath}:`)
   console.error(error instanceof Error ? error.message : error)
+  console.error('')
+  console.error(
+    'If the problem persists, please contact mousetail@mousetail.nl and include the error above.',
+  )
   process.exit(1)
 }
 

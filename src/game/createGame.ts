@@ -1,9 +1,6 @@
 import type { CategoryConfig } from '../data/schema.ts'
-import {
-  BASE_BUBBLE_RADIUS,
-  INITIAL_SPACING_FACTOR,
-  radiusForWordCount,
-} from './constants.ts'
+import { radiusForWordCount } from './constants.ts'
+import { shuffleBubbles } from './layout.ts'
 import { mulberry32 } from './random.ts'
 import type { Bubble, Category, GameState, Word } from './types.ts'
 
@@ -50,8 +47,7 @@ export function createGame(options: CreateGameOptions): GameState {
     })
   }
 
-  shuffle(bubbles, random)
-  layoutBubbles(bubbles, random)
+  shuffleBubbles(bubbles, random)
 
   return {
     bubbles,
@@ -86,51 +82,4 @@ export function buildWords(
   return words
 }
 
-/** Fisher-Yates shuffle using the supplied random source. */
-function shuffle<T>(items: T[], random: () => number): void {
-  for (let i = items.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1))
-    const swap = items[i]
-    items[i] = items[j]
-    items[j] = swap
-  }
-}
 
-/**
- * Arrange bubbles on a hexagonal grid clipped to a disc.
- *
- * A hex grid keeps the spacing uniform, and keeping only the points closest to
- * the centre makes the board read as a roughly circular cluster instead of a
- * square. The solver relaxes the exact spacing afterwards.
- */
-function layoutBubbles(bubbles: Bubble[], random: () => number): void {
-  if (bubbles.length === 0) return
-
-  const spacing = BASE_BUBBLE_RADIUS * INITIAL_SPACING_FACTOR
-  const stepX = spacing
-  const stepY = spacing * (Math.sqrt(3) / 2)
-  const jitter = spacing * 0.04
-
-  // Generate a grid large enough to hold every bubble, then keep the points
-  // nearest the centre.
-  const side = Math.ceil(Math.sqrt(bubbles.length * 1.5)) + 2
-  const points: { x: number; y: number; distanceSq: number }[] = []
-
-  for (let row = 0; row < side; row += 1) {
-    for (let column = 0; column < side; column += 1) {
-      const x = (column - side / 2) * stepX + (row % 2) * (stepX / 2)
-      const y = (row - side / 2) * stepY
-      points.push({ x, y, distanceSq: x * x + y * y })
-    }
-  }
-
-  points.sort((a, b) => a.distanceSq - b.distanceSq)
-
-  bubbles.forEach((bubble, index) => {
-    const point = points[index]
-    bubble.position = {
-      x: point.x + (random() - 0.5) * jitter,
-      y: point.y + (random() - 0.5) * jitter,
-    }
-  })
-}

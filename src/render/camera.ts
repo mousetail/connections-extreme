@@ -119,6 +119,20 @@ export class Camera {
     this.focusTarget = { x: point.x, y: point.y }
   }
 
+  /**
+   * Smoothly pan to the centre of the world without changing the zoom.
+   *
+   * Unlike `fitToBubbles`, this never zooms out, so it is a pure "recentre"
+   * action. The world bounds are centred on the initial board, which makes this
+   * a stable reference even after bubbles have been merged or shuffled.
+   */
+  focusOnCenter(): void {
+    this.focusOn({
+      x: (this.bounds.minX + this.bounds.maxX) / 2,
+      y: (this.bounds.minY + this.bounds.maxY) / 2,
+    })
+  }
+
   /** Advance the focus animation. Call once per frame with elapsed seconds. */
   update(dt: number): void {
     if (this.focusTarget === null) return

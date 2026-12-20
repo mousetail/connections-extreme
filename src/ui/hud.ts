@@ -2,6 +2,7 @@ import type { GameProgress } from '../game/progress.ts'
 
 export interface HudOptions {
   onCenter: () => void
+  onShuffle: () => void
   onNewGame: () => void
 }
 
@@ -23,13 +24,22 @@ export function createHud(options: HudOptions): Hud {
   element.className = 'hud'
   element.innerHTML = `
     <div class="hud-bar">
-      <span class="hud-title">20 by 20</span>
-      <span class="hud-stat" data-stat="mistakes">Mistakes <strong>0</strong></span>
-      <span class="hud-stat" data-stat="categories">Categories <strong>0 / 20</strong></span>
-      <button type="button" class="hud-button" data-action="center">Center</button>
-      <button type="button" class="hud-button" data-action="new-game">New game</button>
+      <div class="hud-controls">
+        <span class="hud-title">20 by 20</span>
+        <span class="hud-stat" data-stat="mistakes">Mistakes <strong>0</strong></span>
+        <span class="hud-stat" data-stat="categories">Categories <strong>0 / 20</strong></span>
+        <button
+          type="button"
+          class="hud-button hud-button-icon"
+          data-action="center"
+          aria-label="Center"
+          title="Center"
+        ></button>
+        <button type="button" class="hud-button" data-action="shuffle">Shuffle</button>
+        <button type="button" class="hud-button" data-action="new-game">New game</button>
+      </div>
     </div>
-    <div class="hud-hint">Drag bubbles to merge · Scroll to zoom · Drag background to pan</div>
+    <div class="hud-hint">Drag to move or merge bubbles, and double click to rename or search</div>
     <div class="hud-win" hidden>You win!</div>
   `
 
@@ -46,12 +56,17 @@ export function createHud(options: HudOptions): Hud {
     element,
     '[data-action="center"]',
   )
+  const shuffle = requireElement<HTMLButtonElement>(
+    element,
+    '[data-action="shuffle"]',
+  )
   const newGame = requireElement<HTMLButtonElement>(
     element,
     '[data-action="new-game"]',
   )
 
   center.addEventListener('click', options.onCenter)
+  shuffle.addEventListener('click', options.onShuffle)
   newGame.addEventListener('click', options.onNewGame)
 
   let lastMistakes = -1

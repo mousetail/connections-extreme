@@ -353,10 +353,11 @@ categories:
 - [x] Decide whether revealing is permanent and whether it affects the win condition. **Default: permanent, cosmetic only.**
 - **Acceptance:** The button is absent below 20 words and present at 20; revealing shows the correct name.
 
-### T4.5 Confirmation dialog
-- [ ] Reusable `confirm(message, onConfirm, onCancel)` component.
-- [ ] Used by Give up (T5.6) and optionally Restart.
-- [ ] Black/white styling with 2px borders.
+### T4.5 Confirmation dialog — done
+- [x] Reusable `createConfirmDialog({ title, message, onConfirm, onCancel })` component.
+- [x] Used by New game; ready for Give up (T5.6) and Restart.
+- [x] Black/white styling with 2px borders, matching the bubble dialog.
+- [x] Focus starts on Cancel; Escape, backdrop, and Cancel all dismiss.
 - **Acceptance:** Confirm and cancel paths both work; Escape cancels.
 
 ### T4.6 Win screen
@@ -370,16 +371,18 @@ categories:
 
 ## M5 — Player tools
 
-### T5.1 Center
-- [ ] Compute the bounding box of all bubbles.
-- [ ] Animate or snap the camera to its center.
-- [ ] If there are no bubbles, center on the world origin.
-- **Acceptance:** After panning away, Center brings the whole board back into view.
+### T5.1 Center — done
+- [x] Pan the camera to the centre of the board.
+- [x] Keep the current zoom (do **not** zoom out).
+- [x] Use the crosshair icon for the button.
+- [x] If there are no bubbles, centre on the world origin.
+- **Acceptance:** After panning away, Center brings the board centre back into view at the current zoom.
 
-### T5.2 Shuffle
-- [ ] Assign every bubble a new random position within the board bounds.
-- [ ] Avoid initial heavy overlaps (rejection sampling or a short physics settle).
-- [ ] Keep the camera where it is, or center afterward; document the choice. **Default: keep the camera.**
+### T5.2 Shuffle — done
+- [x] Assign every bubble a new random position on a hex grid clipped to a disc.
+- [x] Scale the grid spacing with the average bubble radius so merged groups get room.
+- [x] Let the solver settle the result (no heavy initial overlaps).
+- [x] Keep the camera where it is.
 - **Acceptance:** Shuffle visibly rearranges all bubbles without losing any.
 
 ### T5.3 Sort
@@ -402,10 +405,14 @@ categories:
 - [x] Highlight matching bubbles that are on screen.
 - [x] Show edge arrows for off-screen matches; clicking an arrow pans to the bubble.
 - [x] Enter pans to the next off-screen match; repeated Enter cycles through them.
-- [x] Hide results when more than 10 bubbles match (show a "keep typing" message).
-- [x] Recent searches: 3 chips next to the box plus a dropdown with the full history.
+- [x] Hide results when more than 10 bubbles match.
+- [x] Turn the search border red when there are no matches.
+- [x] Enter falls back to the last single match when a query is extended into a typo.
+- [x] Do not save zero-match or too-many-match searches to history; typo fallbacks save the previous valid query.
+- [x] Recent searches: 3 chips below the box plus a dropdown with the full history.
 - [x] Persist search history in `localStorage` under `20by20.searches`.
-- **Acceptance:** Searching a known word highlights it or points to it; searching garbage shows "No matches".
+- [x] Ctrl/Cmd+F or typing anywhere focuses the search box.
+- **Acceptance:** Searching a known word highlights it or points to it; searching garbage turns the search border red.
 
 ### T5.6 Give up
 - [ ] Show a confirmation dialog first.

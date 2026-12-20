@@ -59,7 +59,13 @@ export class PhysicsWorld {
     return this.drag?.bubbleId ?? null
   }
 
-  /** Bubbles currently overlapping the dragged bubble (including itself). */
+  /**
+   * Bubbles that would merge if the drag were released now.
+   *
+   * The dragged bubble is included only when at least one other bubble is in
+   * its merge zone, so its own red ring appears exactly when a merge is
+   * possible (useful when the target is smaller than the dragged bubble).
+   */
   getOverlapIds(): ReadonlySet<string> {
     return this.overlapIds
   }
@@ -118,7 +124,10 @@ export class PhysicsWorld {
     this.solve(false)
   }
 
-  /** Vibrate both bubbles and let the solver push them apart. */
+  /**
+   * Vibrate both bubbles and run the same solver used for drops, so the
+   * dragged bubble is pushed clear of the target and its neighbours.
+   */
   onReject(aId: string, bId: string): void {
     this.addEffect(aId, 0, this.config.rejectVibrationDuration)
     this.addEffect(bId, 0, this.config.rejectVibrationDuration)
@@ -139,12 +148,14 @@ export class PhysicsWorld {
   }
 
   /**
-   * Closest bubble whose body actually overlaps the dragged bubble.
+   * Closest bubble whose centre is inside the dragged bubble's merge zone.
    *
-   * A drop only attempts a merge when this returns a bubble, so dropping a
-   * bubble near (but not on) another one never counts as a mistake.
+   * The merge zone is the inner part of the target bubble (see
+   * `mergeCenterFactor`). A drop only attempts a merge when this returns a
+   * bubble, so brushing past another bubble or overlapping its edge never
+   * counts as a mistake.
    */
-  findOverlapTarget(draggedId: string): string | null {
+  findMergeTarget(draggedId: string): string | null {
     const dragged = this.findBubble(draggedId)
     if (dragged === undefined) return null
 
@@ -154,14 +165,10 @@ export class PhysicsWorld {
     for (const other of this.state.bubbles) {
       if (other.id === draggedId) continue
 
-      const distance = Math.hypot(
-        other.position.x - dragged.position.x,
-        other.position.y - dragged.position.y,
-      )
-      const reach =
-        dragged.radius + other.radius + this.config.overlapTolerance
+      const distance = this.centerDistance(dragged, other)
+      if (!this.isInMergeZone(other, distance)) continue
 
-      if (distance <= reach && distance < bestDistance) {
+      if (distance < bestDistance) {
         bestDistance = distance
         bestId = other.id
       }
@@ -201,11 +208,25 @@ export class PhysicsWorld {
    * animation targets.
    */
   private solve(immediate: boolean): void {
-    const bodies = this.state.bubbles.map((bubble) => ({
-      position: bubble.position,
-      radius: bubble.radius,
+    const radii = this.state.bubbles.map((bubble) => bubble.radius)
+    let positions = this.state.bubbles.map((bubble) => ({
+      x: bubble.position.x,
+      y: bubble.position.y,
     }))
-    const positions = solvePositions(bodies, this.bounds, this.solverOptions())
+
+    // Each pass rebuilds the neighbour graph from the previous result. A single
+    // pass can leave a bubble overlapping neighbours it was pushed into (for
+    // example after a rejected merge), so run a few passes by default.
+    for (let pass = 0; pass < this.config.solverPasses; pass += 1) {
+      positions = solvePositions(
+        positions.map((position, index) => ({
+          position,
+          radius: radii[index],
+        })),
+        this.bounds,
+        this.solverOptions(),
+      )
+    }
 
     this.targets.clear()
 
@@ -273,23 +294,33 @@ export class PhysicsWorld {
     const dragged = this.findBubble(this.drag.bubbleId)
     if (dragged === undefined) return
 
-    this.overlapIds.add(dragged.id)
-
     for (const other of this.state.bubbles) {
       if (other.id === dragged.id) continue
 
-      const distance = Math.hypot(
-        other.position.x - dragged.position.x,
-        other.position.y - dragged.position.y,
-      )
-
-      if (
-        distance <=
-        dragged.radius + other.radius + this.config.overlapTolerance
-      ) {
+      const distance = this.centerDistance(dragged, other)
+      if (this.isInMergeZone(other, distance)) {
         this.overlapIds.add(other.id)
+        this.overlapIds.add(dragged.id)
       }
     }
+  }
+
+  /** Distance between the centres of two bubbles. */
+  private centerDistance(a: Bubble, b: Bubble): number {
+    return Math.hypot(
+      b.position.x - a.position.x,
+      b.position.y - a.position.y,
+    )
+  }
+
+  /**
+   * True when the dragged bubble's centre is close enough to `other`'s centre
+   * to merge on drop. The threshold scales with the target's radius, so larger
+   * groups are easier to hit while still requiring a deliberate drop into
+   * their middle.
+   */
+  private isInMergeZone(other: Bubble, distance: number): boolean {
+    return distance <= other.radius * this.config.mergeCenterFactor
   }
 
   private applyWalls(bubble: Bubble): void {

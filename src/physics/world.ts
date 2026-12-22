@@ -88,6 +88,23 @@ export class PhysicsWorld {
   }
 
   /**
+   * Move the dragged bubble to the current drag target immediately.
+   *
+   * Edge scrolling pans the camera between physics steps, so the bubble has to
+   * be re-anchored to the pointer straight away or it would drift away from it
+   * for a frame.
+   */
+  syncDrag(): void {
+    if (this.drag === null) return
+
+    const bubble = this.findBubble(this.drag.bubbleId)
+    if (bubble === undefined) return
+
+    this.snapToTarget(bubble, this.drag.target)
+    this.updateOverlaps()
+  }
+
+  /**
    * End the current drag and snap the bubble to the final pointer position.
    *
    * Returns the dragged bubble id. The caller decides whether to solve

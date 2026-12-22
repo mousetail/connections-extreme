@@ -2,6 +2,7 @@ import type { Vec2 } from '../game/types.ts'
 import type { PhysicsWorld } from '../physics/world.ts'
 import type { Camera } from '../render/camera.ts'
 import type { RenderState, DialogRect } from '../render/renderer.ts'
+import { edgeScrollVelocity } from './edgeScroll.ts'
 import { distance, midpoint, pinchUpdate } from './pinch.ts'
 
 export interface PointerCallbacks {
@@ -96,6 +97,32 @@ export class PointerController {
       searchIds: this.searchIds,
       overlapIds: this.world.getOverlapIds(),
     }
+  }
+
+  /**
+   * Advance time-based gestures. Call once per frame with elapsed seconds.
+   *
+   * While a bubble is dragged near the edge of the viewport the camera pans in
+   * that direction, so bubbles that are currently off screen can be reached
+   * without letting go. The drag target is recomputed afterwards so the bubble
+   * stays under the pointer.
+   */
+  update(dt: number): void {
+    if (this.mode !== 'drag' || dt <= 0) return
+
+    const scroll = edgeScrollVelocity(
+      this.lastScreen,
+      this.camera.viewportWidth,
+      this.camera.viewportHeight,
+    )
+
+    if (scroll.x === 0 && scroll.y === 0) return
+
+    // `panByScreenDelta` moves the camera opposite to the delta, so negate the
+    // scroll velocity to move the camera toward the edge the pointer is on.
+    this.camera.panByScreenDelta(-scroll.x * dt, -scroll.y * dt)
+    this.world.setDragTarget(this.camera.screenToWorld(this.lastScreen))
+    this.world.syncDrag()
   }
 
   /** Highlight the bubble whose editor is open with the search ring. */

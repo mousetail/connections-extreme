@@ -31,7 +31,7 @@ import type {
  *
  * - items are matched by text, so reordering a category is harmless;
  * - removed or renamed items drop out of their groups;
- * - new items appear as fresh single bubbles.
+ * - new items appear as fresh single bubbles mixed into the existing board.
  *
  * Renamed items are deliberately not mapped onto their replacement: the new
  * item may be a completely different thing, so the player should solve it
@@ -488,45 +488,56 @@ function uniqueBubbleId(base: string, seen: Set<string>): string {
 }
 
 /**
- * Place newly added bubbles in a grid just to the right of the restored board.
+ * Scatter newly added bubbles randomly through the restored board.
  *
- * The physics solver relaxes the exact spacing on startup, so this only needs
- * to avoid dropping every new bubble on top of the existing ones.
+ * New items are mixed into the existing cluster instead of being parked in a
+ * separate block, so a whole new category does not stand out as "the new
+ * ones". Each bubble is placed at a uniformly random point inside the board's
+ * footprint; the physics solver computes good spacing from any initial
+ * condition, including overlaps.
  */
-function placeNewBubbles(added: Bubble[], existing: readonly Bubble[]): void {
+function placeNewBubbles(
+  added: Bubble[],
+  existing: readonly Bubble[],
+  random: () => number = Math.random,
+): void {
   if (added.length === 0) return
 
   const spacing = BASE_BUBBLE_RADIUS * INITIAL_SPACING_FACTOR
 
-  let originX = 0
-  let originY = 0
+  let centerX = 0
+  let centerY = 0
+  let halfWidth = spacing
+  let halfHeight = spacing
 
   if (existing.length > 0) {
+    let minX = Infinity
     let maxX = -Infinity
     let minY = Infinity
     let maxY = -Infinity
 
     for (const bubble of existing) {
-      maxX = Math.max(maxX, bubble.position.x + bubble.radius)
-      minY = Math.min(minY, bubble.position.y - bubble.radius)
-      maxY = Math.max(maxY, bubble.position.y + bubble.radius)
+      minX = Math.min(minX, bubble.position.x)
+      maxX = Math.max(maxX, bubble.position.x)
+      minY = Math.min(minY, bubble.position.y)
+      maxY = Math.max(maxY, bubble.position.y)
     }
 
-    originX = maxX + spacing
-    originY = (minY + maxY) / 2
+    centerX = (minX + maxX) / 2
+    centerY = (minY + maxY) / 2
+    halfWidth = Math.max((maxX - minX) / 2, spacing)
+    halfHeight = Math.max((maxY - minY) / 2, spacing)
   }
 
-  const columns = Math.max(1, Math.ceil(Math.sqrt(added.length)))
-  const rows = Math.ceil(added.length / columns)
-
-  added.forEach((bubble, index) => {
-    const column = index % columns
-    const row = Math.floor(index / columns)
+  for (const bubble of added) {
+    // Uniform point inside an ellipse matching the board's footprint.
+    const angle = random() * Math.PI * 2
+    const radius = Math.sqrt(random())
     bubble.position = {
-      x: originX + column * spacing,
-      y: originY + (row - (rows - 1) / 2) * spacing,
+      x: centerX + Math.cos(angle) * radius * halfWidth,
+      y: centerY + Math.sin(angle) * radius * halfHeight,
     }
-  })
+  }
 }
 
 function defaultStorage(): SaveStorage {

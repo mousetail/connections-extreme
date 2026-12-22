@@ -55,7 +55,7 @@ const bootstrap = (): void => {
     showFatalError(app, {
       title: 'The category configuration is invalid',
       message:
-        'The game needs exactly 20 enabled categories, each with 20 unique items.',
+        'The game needs at least 20 enabled categories, each with 20 unique items.',
       detail: validation.issues
         .map((issue) => `[${issue.code}] ${issue.message}`)
         .join('\n'),
@@ -325,6 +325,7 @@ const bootstrap = (): void => {
     }
 
     camera.update(elapsed)
+    input.update(elapsed)
     renderer.render(now, input.getRenderState())
     search?.update()
     hud.update(getProgress(state))

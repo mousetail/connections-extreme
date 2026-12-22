@@ -1,6 +1,7 @@
 import type { CategoriesFile, CategoryConfig } from './schema.ts'
 
-export const REQUIRED_ENABLED_CATEGORIES = 20
+/** Minimum number of enabled categories. More are allowed. */
+export const MIN_ENABLED_CATEGORIES = 20
 export const REQUIRED_ITEMS_PER_CATEGORY = 20
 
 export type ValidationCode =
@@ -157,10 +158,10 @@ export function validateCategories(file: CategoriesFile): ValidationResult {
 
   const enabledCategories = categories.filter((category) => category.enabled)
 
-  if (enabledCategories.length !== REQUIRED_ENABLED_CATEGORIES) {
+  if (enabledCategories.length < MIN_ENABLED_CATEGORIES) {
     issues.push({
       code: 'enabled-count',
-      message: `Expected exactly ${REQUIRED_ENABLED_CATEGORIES} enabled categories, found ${enabledCategories.length}.`,
+      message: `Expected at least ${MIN_ENABLED_CATEGORIES} enabled categories, found ${enabledCategories.length}.`,
     })
   }
 

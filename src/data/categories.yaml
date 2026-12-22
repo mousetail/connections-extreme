@@ -1,4 +1,4 @@
-# 20 by 20 category configuration.
+# Connections Extreme category configuration.
 #
 # Schema:
 #   categories:
@@ -9,7 +9,7 @@
 #         - "Item"
 #
 # Rules enforced by `npm run validate:categories`:
-#   - Exactly 20 categories have `enabled: true`.
+#   - At least 20 categories have `enabled: true` (more are allowed).
 #   - Every enabled category has exactly 20 items.
 #   - No item appears in more than one enabled category.
 #
@@ -18,7 +18,7 @@
 categories:
   - id: monuments
     name: "Monuments"
-    enabled: false
+    enabled: true
     items:
       - "Taj Mahal"
       - "Mount Rushmore"
@@ -42,7 +42,7 @@ categories:
       - "Great Wall of China"
 
   - id: games
-    name: "Games"
+    name: "PUzzle Games"
     enabled: true
     items:
       - "Case of the Golden Idol"
@@ -61,7 +61,7 @@ categories:
       - "Confidential Killings"
       - "Cosmic Express"
       - "Roottrees are Dead"
-      - "Blue Prince"
+      - "The Last Campfire"
       - "Star Stuff"
       - "Can of Wormholes"
       - "Stephen's Sausage Roll"
@@ -338,7 +338,7 @@ categories:
 
   - id: toolbox-contents
     name: "Toolbox Contents"
-    enabled: false
+    enabled: true
     items:
       - "Hammer"
       - "Screwdriver"
@@ -513,7 +513,7 @@ categories:
 
   - id: parts-of-a-ship
     name: "Parts of a Ship"
-    enabled: false
+    enabled: true
     items:
       - "Deck"
       - "Hull"
@@ -754,3 +754,141 @@ categories:
       - Emotional Rollercoaster
       - Stunt Doubles
       - Bunny Bunny
+  - id: Catan Terms
+    name: Catan Terms
+    enabled: false
+    items:
+      - OWS Strategy
+      - Coordinated Numbers
+      - Dirty Mono
+      - Free Road
+      - Free City
+  - id: Roguelikes
+    name: Roguelikes
+    enabled: true
+    items:
+      - Inscryption
+      - Slay the Spire
+      - Balatro
+      - Mr. Magpie's Harmless Card Game
+      - Risk of Rain
+      - Spelunky
+      - Nethack
+      - Rogue
+      - Dead Cells
+      - "FTL: Faster than Light"
+      - Caves of Qud
+      - Ballionaire
+      - Enter the Gungeon
+      - Cult of the Lamb
+      - Rogue Legacy
+      - Vampire Survivors
+      - Brotato
+      - Mewgenics
+      - Hades
+      - Binding of Isaac
+  - id: incrementals
+    name: Incremental Games
+    enabled: false
+    items:
+      - Cookie Clicker
+      - NGU Idle
+      - Clickolding
+      - (The) Gnorp Apologue
+      - Tower Wizard
+      - Clicker Heroes
+      - Antimatter Dimensions
+      - Increlution
+  - id: paradoxes
+    name: Paradoxes
+    enabled: false
+    items:
+      - All horses have the same color
+      - Zeno's
+      - Monty Hall
+      - Liars
+      - Russell's
+      - Ship of Theseus
+      - Interesting Number
+      - Friendship
+      - Low Birth Weight
+      - Birthday
+      - Hillbert
+      - Gabriel's Horn
+      - Banach-Tarski
+      - Fermi
+      - Double-Slit
+      - Maxwell's demon
+      - Intentionally Blank Page
+  - id: Falicies
+    name: Logical Falicies
+    enabled: true
+    items:
+      - Begging the question
+      - Ad Homenium
+      - No True Scotsman
+      - Falicy
+      - Straw Man
+      - False Dichotomy
+      - False Analogy
+      - Bandwaggon
+      - Hasty Genereralization
+      - Genetic
+      - Red Herring
+      - Sunk Cost
+      - Appeal to hypocracy
+      - Texas Sharpshooter
+      - Burden of Proof
+      - Gambler's
+      - Personal Incredulity
+      - Anecdotal
+      - Appeal to authority
+      - Appeal to nature
+  - id: Musical Instruments
+    name: Musical Instruments
+    enabled: true
+    items:
+      - Guitar
+      - Harp
+      - Tabala
+      - Sitar
+      - Harpiscord
+      - Mandolyn
+      - Theremin
+      - Glass Armonica
+      - Ehecachichtli
+      - Didgeridoo
+      - Kora
+      - Khaen
+      - Hurdy-Gurdy
+      - Balalaika
+      - Dulcimer
+      - Timpani
+      - Xylophone
+      - Erhu
+      - Tsuri-Daiko
+      - Acquarion
+  - name: TF2 Weapons
+    id: TF2 Weapons
+    enabled: true
+    items:
+      - Boston Basher
+      - Neon Anhilator
+      - Homewrecker
+      - Iron Bomber
+      - Huntsman
+      - Quickfix
+      - Natasha
+      - Dead Ringer
+      - Scotish Resistance
+      - Persian Persuader
+      - Solemn Vow
+      - Vita-Saw
+      - Family Buisness
+      - Buffalo Steak Sandwich
+      - Gloves of Running Urgently
+      - Manmelter
+      - Powerjack
+      - Third Degree
+      - Hot Hand
+      - Red Tape Recorder

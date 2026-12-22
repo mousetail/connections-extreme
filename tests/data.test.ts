@@ -74,11 +74,23 @@ describe('validateCategories', () => {
     expect(validateCategories(validFile()).ok).toBe(true)
   })
 
-  it('rejects the wrong number of enabled categories', () => {
+  it('rejects fewer than the minimum number of enabled categories', () => {
     const file = validFile()
     file.categories[0].enabled = false
 
     expect(codes(file)).toContain('enabled-count')
+  })
+
+  it('accepts more than the minimum number of enabled categories', () => {
+    const file = validFile()
+    file.categories.push(
+      makeCategory(
+        'extra',
+        Array.from({ length: 20 }, (_, itemIndex) => `extra-item-${itemIndex}`),
+      ),
+    )
+
+    expect(validateCategories(file).ok).toBe(true)
   })
 
   it('rejects an enabled category with the wrong item count', () => {

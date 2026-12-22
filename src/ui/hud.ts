@@ -25,9 +25,9 @@ export function createHud(options: HudOptions): Hud {
   element.innerHTML = `
     <div class="hud-bar">
       <div class="hud-controls">
-        <span class="hud-title">20 by 20</span>
+        <span class="hud-title">Connections Extreme</span>
         <span class="hud-stat" data-stat="mistakes">Mistakes <strong>0</strong></span>
-        <span class="hud-stat" data-stat="categories">Categories <strong>0 / 20</strong></span>
+        <span class="hud-stat" data-stat="categories">Categories <strong>0 / --</strong></span>
         <button
           type="button"
           class="hud-button hud-button-icon"

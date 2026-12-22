@@ -208,6 +208,37 @@ describe('saveGame / loadGame', () => {
     expect(restored?.bubbles.every((bubble) => bubble.label === null)).toBe(true)
   })
 
+  it('mixes new items into the board instead of parking them at the edge', () => {
+    const categories = makeCategories(1, 25)
+    const state = createGame({ categories, seed: 1 })
+    const storage = new MemoryStorage()
+    saveGame(state, storage)
+
+    const expanded = makeCategories(1, 26)
+    const restored = loadGame(expanded, storage)
+
+    expect(restored).not.toBeNull()
+    if (restored === null) return
+
+    const added = restored.bubbles.find(
+      (bubble) => textsOf(restored, bubble.id)[0] === 'item-0-25',
+    )
+    expect(added).toBeDefined()
+    if (added === undefined) return
+
+    const existing = restored.bubbles.filter((bubble) => bubble !== added)
+    const xs = existing.map((bubble) => bubble.position.x)
+    const ys = existing.map((bubble) => bubble.position.y)
+
+    // Placement is random, so the new bubble may land anywhere inside the
+    // board's footprint, including its edge. What matters is that it is not
+    // parked in a block outside the board.
+    expect(added.position.x).toBeGreaterThanOrEqual(Math.min(...xs))
+    expect(added.position.x).toBeLessThanOrEqual(Math.max(...xs))
+    expect(added.position.y).toBeGreaterThanOrEqual(Math.min(...ys))
+    expect(added.position.y).toBeLessThanOrEqual(Math.max(...ys))
+  })
+
   it('keeps groups when items are reordered', () => {
     const categories = makeCategories(1, 3)
     const state = createGame({ categories, seed: 1 })

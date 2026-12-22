@@ -1,4 +1,4 @@
-# 20 by 20
+# Connections Extreme
 
 A connections-like game except I have 20 categories of 20. Inspired by [connect50](https://connect50.vercel.app/), expect I didn't want to bother coming up with 50 categories.
 

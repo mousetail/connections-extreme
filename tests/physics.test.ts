@@ -155,6 +155,37 @@ describe('PhysicsWorld', () => {
     world.endDrag()
   })
 
+  it('re-anchors the dragged bubble when the camera moves mid-drag', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 200, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    world.startDrag(a.id, { x: 100, y: 0 })
+    world.setDragTarget({ x: 140, y: 20 })
+    world.syncDrag()
+
+    expect(a.position.x).toBeCloseTo(140)
+    expect(a.position.y).toBeCloseTo(20)
+
+    world.endDrag()
+  })
+
+  it('updates merge highlights when the drag is re-anchored', () => {
+    const a = makeBubble('a', 'a', 0, 0)
+    const b = makeBubble('b', 'a', 200, 0)
+    const world = new PhysicsWorld(makeState([a, b]))
+
+    world.startDrag(a.id, { x: 0, y: 0 })
+    expect(world.getOverlapIds()).toEqual(new Set())
+
+    world.setDragTarget({ x: b.position.x, y: b.position.y })
+    world.syncDrag()
+
+    expect(world.getOverlapIds()).toEqual(new Set([a.id, b.id]))
+
+    world.endDrag()
+  })
+
   it('animates smoothly toward the solved target instead of teleporting', () => {
     const a = makeBubble('a', 'a', 0, 0)
     const b = makeBubble('b', 'a', 10, 0)

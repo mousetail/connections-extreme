@@ -6,14 +6,8 @@
  * bubbles therefore preserves their combined area.
  */
 
-/** Number of categories in a complete game. */
-export const CATEGORY_COUNT = 20
-
 /** Number of words in each category. */
 export const WORDS_PER_CATEGORY = 20
-
-/** Total words (and starting bubbles) in a complete game. */
-export const TOTAL_WORDS = CATEGORY_COUNT * WORDS_PER_CATEGORY
 
 /** Radius of a bubble containing a single word, in world units. */
 export const BASE_BUBBLE_RADIUS = 22

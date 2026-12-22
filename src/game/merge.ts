@@ -1,3 +1,4 @@
+import { mergeStructures, structureForBubble } from './mergeTree.ts'
 import type { Bubble, GameState, Vec2 } from './types.ts'
 
 export type MergeResult =
@@ -50,9 +51,16 @@ export function tryMerge(
   const totalArea = areaA + areaB
   const safeTotal = totalArea > 0 ? totalArea : 1
 
+  // Capture the merge tree before the word lists change.
+  const structure = mergeStructures(
+    structureForBubble(state, a),
+    structureForBubble(state, b),
+  )
+
   a.position = weightedAverage(a.position, areaA, b.position, areaB, safeTotal)
   a.wordIds = [...a.wordIds, ...b.wordIds]
   a.radius = Math.sqrt(totalArea)
+  a.structure = structure
 
   // Keep player-facing metadata when the survivor has none of its own.
   if (a.label === null && b.label !== null) a.label = b.label

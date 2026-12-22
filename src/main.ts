@@ -1,11 +1,17 @@
 import './style.css'
+import { createAnalytics } from './analytics/analytics.ts'
 import { loadCategories } from './data/load.ts'
 import { validateCategories } from './data/validate.ts'
 import { createGame } from './game/createGame.ts'
 import { INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM } from './game/constants.ts'
 import { shuffleBubbles } from './game/layout.ts'
 import { tryMerge } from './game/merge.ts'
-import { clearSave, loadGame, saveGame } from './game/persistence.ts'
+import {
+  clearSave,
+  createSaveTracker,
+  loadGame,
+  SAVE_INTERVAL_MS,
+} from './game/persistence.ts'
 import { getProgress } from './game/progress.ts'
 import type { Bubble } from './game/types.ts'
 import { checkWin } from './game/win.ts'
@@ -59,11 +65,15 @@ const bootstrap = (): void => {
 
   const saved = loadGame(categories.categories)
   const state = saved ?? createGame({ categories: categories.categories })
+  // A fresh board starts a new set of per-game analytics counters.
+  const analytics = createAnalytics({ state, reset: saved === null })
   const world = new PhysicsWorld(state)
   const camera = new Camera(world.bounds)
+  const saves = createSaveTracker()
 
-  // Persist a freshly created board so a reload restores the same layout.
-  if (saved === null) saveGame(state)
+  // Persist the board so a reload restores the same layout. This also upgrades
+  // an older save to the current format after a migration.
+  saves.save(state, { force: true })
 
   app.replaceChildren()
 
@@ -148,7 +158,8 @@ const bootstrap = (): void => {
         bubble.label = result.label
         bubble.hue = result.hue
         if (result.reveal) bubble.revealed = true
-        saveGame(state)
+        saves.markDirty()
+        saves.save(state)
         search?.refresh()
       },
       onClose() {
@@ -168,19 +179,32 @@ const bootstrap = (): void => {
 
   const input = new PointerController(canvas, camera, world, {
     onMergeAttempt(draggedId, targetId) {
+      // Capture the pre-merge sizes so analytics can decide whether to ping.
+      const dragged = state.bubbles.find((bubble) => bubble.id === draggedId)
+      const target = state.bubbles.find((bubble) => bubble.id === targetId)
+      const draggedWords = dragged?.wordIds.length ?? 1
+      const targetWords = target?.wordIds.length ?? 1
+
       const result = tryMerge(state, draggedId, targetId)
 
       if (result.kind === 'merged') {
+        saves.markDirty()
+        analytics.recordMerge(draggedWords, targetWords)
         world.onMerge(result.bubble.id)
         checkWin(state)
       } else if (result.kind === 'rejected') {
+        saves.markDirty()
+        analytics.recordDragWithoutMerge()
         world.onReject(draggedId, targetId)
       } else {
         world.resolve()
       }
 
       search?.refresh()
-      saveGame(state)
+      saves.save(state)
+    },
+    onDragWithoutMerge() {
+      analytics.recordDragWithoutMerge()
     },
     onBubbleDoubleClick(bubbleId) {
       openBubbleDialog(bubbleId)
@@ -193,7 +217,9 @@ const bootstrap = (): void => {
       shuffleBubbles(state.bubbles)
       world.resolve()
       search?.refresh()
-      saveGame(state)
+      // Shuffling only moves bubbles; the new positions are persisted with the
+      // next merge rather than on their own.
+      saves.save(state)
     },
     onNewGame: () => {
       const dialog = createConfirmDialog({
@@ -211,7 +237,12 @@ const bootstrap = (): void => {
     },
   })
 
-  search = createSearch({ state, camera, pointer: input })
+  search = createSearch({
+    state,
+    camera,
+    pointer: input,
+    onSearch: (query) => analytics.recordSearch(query),
+  })
   hud.bar.append(search.element)
   hud.element.append(search.overlay)
   app.append(hud.element)
@@ -225,7 +256,8 @@ const bootstrap = (): void => {
         renderer,
         input,
         search,
-        save: () => saveGame(state),
+        analytics,
+        save: () => saves.save(state, { force: true }),
       },
     })
 
@@ -301,7 +333,7 @@ const bootstrap = (): void => {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      saveGame(state)
+      saves.save(state)
     } else {
       lastTime = performance.now()
       accumulator = 0
@@ -309,7 +341,11 @@ const bootstrap = (): void => {
   })
 
   // `pagehide` is the reliable unload hook on mobile and in the back/forward cache.
-  window.addEventListener('pagehide', () => saveGame(state))
+  window.addEventListener('pagehide', () => saves.save(state))
+
+  // Retry an unsaved change if the immediate write failed. Merges normally save
+  // straight away, so this is a safety net rather than the primary trigger.
+  window.setInterval(() => saves.save(state), SAVE_INTERVAL_MS)
 
   requestAnimationFrame(frame)
 }

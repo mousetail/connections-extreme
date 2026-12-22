@@ -7,6 +7,8 @@ import { distance, midpoint, pinchUpdate } from './pinch.ts'
 export interface PointerCallbacks {
   /** Called on drop when the dragged bubble is within reach of another. */
   onMergeAttempt(draggedId: string, targetId: string): void
+  /** Called when a drag ends without a merge target (analytics). */
+  onDragWithoutMerge(draggedId: string): void
   /** Called when a bubble is double-clicked (label/color dialog in M4). */
   onBubbleDoubleClick(bubbleId: string): void
 }
@@ -209,6 +211,7 @@ export class PointerController {
           this.callbacks.onMergeAttempt(draggedId, targetId)
         } else {
           // No merge: just let the board redistribute around the drop.
+          this.callbacks.onDragWithoutMerge(draggedId)
           this.world.resolve()
         }
       }

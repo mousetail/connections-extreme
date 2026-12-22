@@ -28,6 +28,12 @@ export interface SearchOptions {
   state: GameState
   camera: Camera
   pointer: PointerController
+  /**
+   * Called when a non-empty search is committed (Enter or a history chip).
+   * Receives the query saved to history, or the typed query when nothing was
+   * saved (zero or too many matches).
+   */
+  onSearch?: (query: string) => void
 }
 
 export interface Search {
@@ -61,7 +67,7 @@ interface ArrowButton {
  * dropdown.
  */
 export function createSearch(options: SearchOptions): Search {
-  const { state, camera, pointer } = options
+  const { state, camera, pointer, onSearch } = options
 
   const element = document.createElement('div')
   element.className = 'search'
@@ -231,6 +237,7 @@ export function createSearch(options: SearchOptions): Search {
 
     const outcome = resolveSearchCommit(value, query, results, lastMatch)
     if (outcome.historyEntry !== null) recordHistory(outcome.historyEntry)
+    onSearch?.(outcome.historyEntry ?? value)
 
     const matches = outcome.matches
     if (matches === null) return

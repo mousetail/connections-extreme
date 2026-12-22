@@ -24,7 +24,16 @@ export interface Category {
 }
 
 /**
- * A draggable group of one or more words.
+ /**
+ * A nested record of how a bubble's words were merged.
+ *
+ * A string is a single word; an array is a group. Merging appends the absorbed
+ * bubble's structure to the survivor's list, so merging two groups nests the
+ * absorbed group: `["Permit", "Visa", ["Passport", "Diploma"]]`.
+ */
+export type MergeNode = string | MergeNode[]
+
+/** A draggable group of one or more words.
  *
  * `categoryId` is part of the model but must never be shown to the player
  * until the bubble is complete and `revealed` is set.
@@ -41,6 +50,12 @@ export interface Bubble {
   hue: number | null
   /** Whether the category name has been revealed. */
   revealed: boolean
+  /**
+   * How this bubble's words were merged, used for analytics. Optional so
+   * older saves and test fixtures stay valid; derive it with
+   * `structureForBubble` when absent.
+   */
+  structure?: MergeNode
 }
 
 export type GameStatus = 'playing' | 'won'

@@ -72,6 +72,21 @@ describe('tryMerge', () => {
     expect(a1.radius).toBeCloseTo(BASE_BUBBLE_RADIUS * Math.sqrt(3))
   })
 
+  it('records a nested merge structure', () => {
+    const state = makeState()
+    const [first, second, third] = bubblesOf(state, 'a')
+    const text = (bubble: Bubble): string =>
+      state.words.get(bubble.wordIds[0])?.text ?? ''
+
+    tryMerge(state, second.id, third.id)
+    tryMerge(state, first.id, second.id)
+
+    expect(first.structure).toEqual([
+      text(first),
+      [text(second), text(third)],
+    ])
+  })
+
   it('rejects different-category bubbles and counts a mistake', () => {
     const state = makeState()
     const [a1] = bubblesOf(state, 'a')

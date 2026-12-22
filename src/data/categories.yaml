@@ -497,11 +497,11 @@ categories:
       - "Teacher"
       - "Doctor"
       - "Nurse"
-      - "Professor"
+      - "Jeweler"
       - "Author"
       - "Mechanic"
       - "Painter"
-      - "Artist"
+      - "Lab Technician"
       - "Farmer"
       - "Dentist"
       - "Accountant"
@@ -685,7 +685,7 @@ categories:
       - Klaasje Amandou
       - Cuno
       - Cunoesse
-      - Harry Do Buis
+      - Harrier Du Bois
   - id: euphamisms-for-sex
     name: Euphamisms for Sex
     enabled: true
@@ -734,3 +734,23 @@ categories:
       - Currency Sign
       - Left Arrow Quote
       - Left Curly Bracket
+  - id: improv-games
+    name: Improv Games
+    enabled: false
+    items:
+      - I am a tree
+      - 3-headed expert
+      - Good, bad, and weird advise
+      - Props
+      - Love Letters
+      - Pass the clap
+      - Toaster
+      - Switch Left
+      - Objection
+      - Late for Work
+      - New Choice
+      - Freeze Tag
+      - 3-line scene
+      - Emotional Rollercoaster
+      - Stunt Doubles
+      - Bunny Bunny

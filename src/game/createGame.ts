@@ -44,6 +44,7 @@ export function createGame(options: CreateGameOptions): GameState {
       label: null,
       hue: null,
       revealed: false,
+      structure: word.text,
     })
   }
 

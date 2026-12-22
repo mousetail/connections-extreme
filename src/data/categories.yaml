@@ -650,7 +650,7 @@ categories:
       - "Arch Linux"
       - "SteamOS"
       - "Alpine"
-      - "Omarcy"
+      - "Omarchy"
       - "Fedora"
       - "Rocky"
       - "Flatcar"
@@ -714,7 +714,7 @@ categories:
     name: Esoteric Punctuation
     enabled: true
     items:
-      - Pillcrow
+      - Pilcrow
       - Interrobang
       - Capitulium
       - Dagger

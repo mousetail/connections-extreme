@@ -42,7 +42,7 @@ categories:
       - "Great Wall of China"
 
   - id: games
-    name: "PUzzle Games"
+    name: "Puzzle Games"
     enabled: true
     items:
       - "Case of the Golden Idol"
@@ -597,16 +597,16 @@ categories:
       - "Swim Bladder"
       - "Crop"
       - "Gizzard"
-      - "Reticulum"
+      - "Rumen"
       - "Cloaca"
       - "Tentacle"
       - "Whiskers"
       - "Baleen"
       - "Rete mirabile"
-      - "Spiral valve"
+      - "Spinneret"
       - "Tracheae"
       - "Ink sac"
-      - "Syrinx"
+      - "Parietal eye"
       - "Baculum"
       - "Wishbone"
       - "Pharyngeal Jaws"
@@ -820,23 +820,23 @@ categories:
       - Double-Slit
       - Maxwell's demon
       - Intentionally Blank Page
-  - id: Falicies
-    name: Logical Falicies
+  - id: Fallacies
+    name: Logical Fallacies
     enabled: true
     items:
       - Begging the question
-      - Ad Homenium
+      - Ad Hominem
       - No True Scotsman
-      - Falicy
+      - Fallacy
       - Straw Man
       - False Dichotomy
       - False Analogy
-      - Bandwaggon
-      - Hasty Genereralization
+      - Bandwagon
+      - Hasty Generalization
       - Genetic
       - Red Herring
       - Sunk Cost
-      - Appeal to hypocracy
+      - Appeal to hypocrisy
       - Texas Sharpshooter
       - Burden of Proof
       - Gambler's
@@ -850,10 +850,10 @@ categories:
     items:
       - Guitar
       - Harp
-      - Tabala
+      - Tabla
       - Sitar
-      - Harpiscord
-      - Mandolyn
+      - Harpsichord
+      - Mandolin
       - Theremin
       - Glass Armonica
       - Ehecachichtli
@@ -867,24 +867,24 @@ categories:
       - Xylophone
       - Erhu
       - Tsuri-Daiko
-      - Acquarion
+      - Aquarion
   - name: TF2 Weapons
     id: TF2 Weapons
     enabled: true
     items:
       - Boston Basher
-      - Neon Anhilator
+      - Neon Annihilator
       - Homewrecker
       - Iron Bomber
       - Huntsman
       - Quickfix
       - Natasha
       - Dead Ringer
-      - Scotish Resistance
+      - Scottish Resistance
       - Persian Persuader
       - Solemn Vow
       - Vita-Saw
-      - Family Buisness
+      - Family Business
       - Buffalo Steak Sandwich
       - Gloves of Running Urgently
       - Manmelter
@@ -899,7 +899,7 @@ categories:
       - Pluto
       - Charon
       - Eris
-      - Hamumea
+      - Haumea
       - Makemake
       - Gonggong
       - Quaoar
@@ -911,7 +911,7 @@ categories:
       - Varda
       - Chimingugua
       - Achlys
-      - Cheres
+      - Ceres
       - Varuna
       - Triton
       - Ixion

@@ -51,8 +51,40 @@ export class PhysicsWorld {
     this.config = config
     this.bounds = computeBounds(state.bubbles, config.worldPadding)
 
-    // Solve once so the initial board is already at rest.
-    this.solve(true)
+    // Solve immediately so the initial board is already at rest. A restored
+    // board can contain randomly placed new bubbles, so repeat until the
+    // positions stop changing instead of animating the correction.
+    this.settle()
+  }
+
+  /**
+   * Solve immediately, repeating until the board stops moving.
+   *
+   * A single solve can leave a few overlaps when the starting positions are
+   * far from equilibrium (for example new bubbles mixed into a restored
+   * board). Repeating converges without animating, so the first frame is
+   * already at rest.
+   */
+  private settle(): void {
+    const maxRounds = 16
+    const epsilon = 0.01
+
+    for (let round = 0; round < maxRounds; round += 1) {
+      const before = this.state.bubbles.map((bubble) => ({
+        x: bubble.position.x,
+        y: bubble.position.y,
+      }))
+
+      this.solve(true)
+
+      const moved = this.state.bubbles.some((bubble, index) => {
+        const dx = bubble.position.x - before[index].x
+        const dy = bubble.position.y - before[index].y
+        return dx * dx + dy * dy > epsilon * epsilon
+      })
+
+      if (!moved) break
+    }
   }
 
   get draggedId(): string | null {

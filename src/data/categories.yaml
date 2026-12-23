@@ -892,3 +892,27 @@ categories:
       - Third Degree
       - Hot Hand
       - Red Tape Recorder
+  - name: Dwarf Planets
+    id: Dwarf Planets
+    enabled: true
+    items:
+      - Pluto
+      - Charon
+      - Eris
+      - Hamumea
+      - Makemake
+      - Gonggong
+      - Quaoar
+      - Orcus
+      - Sedna
+      - Salacia
+      - Máni
+      - Aya
+      - Varda
+      - Chimingugua
+      - Achlys
+      - Cheres
+      - Varuna
+      - Triton
+      - Ixion
+      - Goibniu

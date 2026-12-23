@@ -21,4 +21,6 @@ export interface AnalyticsPayload {
   recentSearches: string[]
   /** Every group of 2+ words, as nested merge lists. */
   merges: MergeNode[][]
+  /** Git commit the client was built from, to correlate config versions. */
+  gitCommit: string
 }

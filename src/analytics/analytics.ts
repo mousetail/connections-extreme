@@ -12,6 +12,7 @@ import {
   type AnalyticsStorage,
 } from './stats.ts'
 import type { AnalyticsPayload, AnalyticsStats } from './types.ts'
+import { GIT_COMMIT } from './version.ts'
 
 /** Path of the analytics endpoint on the shared backend. */
 export const ANALYTICS_PATH = '/20x20-stats'
@@ -91,6 +92,7 @@ export function buildPayload(
     searches: stats.searches,
     recentSearches: [...stats.recentSearches],
     merges: currentMerges(state),
+    gitCommit: GIT_COMMIT,
   }
 }
 

@@ -916,3 +916,27 @@ categories:
       - Triton
       - Ixion
       - Goibniu
+  - id: stars
+    name: Brightest Stars
+    enabled: true
+    items:
+      - Sirius
+      - Canopus
+      - Alpha Centouri
+      - Arcturus
+      - Vega
+      - Capella
+      - Rigel
+      - Procyon
+      - Achernar
+      - Betelgeuse
+      - Hadar
+      - Altair
+      - Acrux
+      - Aldebaran
+      - Antares
+      - Pollux
+      - Fomalhaus
+      - Mimosa
+      - Regulus
+      - Castor

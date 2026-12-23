@@ -12,6 +12,7 @@ import {
   saveGame,
   type SaveStorage,
 } from '../src/game/persistence.ts'
+import { PhysicsWorld } from '../src/physics/world.ts'
 
 class MemoryStorage implements SaveStorage {
   private readonly data = new Map<string, string>()
@@ -237,6 +238,42 @@ describe('saveGame / loadGame', () => {
     expect(added.position.x).toBeLessThanOrEqual(Math.max(...xs))
     expect(added.position.y).toBeGreaterThanOrEqual(Math.min(...ys))
     expect(added.position.y).toBeLessThanOrEqual(Math.max(...ys))
+  })
+
+  it('settles new bubbles immediately after loading, without animating', () => {
+    const categories = makeCategories(20, 20)
+    const state = createGame({ categories, seed: 1 })
+    const storage = new MemoryStorage()
+    saveGame(state, storage)
+
+    const expanded = makeCategories(21, 20)
+    const restored = loadGame(expanded, storage)
+    expect(restored).not.toBeNull()
+    if (restored === null) return
+
+    const world = new PhysicsWorld(restored)
+
+    // The startup solve runs to convergence, so no bodies overlap.
+    let minGap = Infinity
+    for (let i = 0; i < restored.bubbles.length; i += 1) {
+      for (let j = i + 1; j < restored.bubbles.length; j += 1) {
+        const a = restored.bubbles[i]
+        const b = restored.bubbles[j]
+        const distance = Math.hypot(
+          a.position.x - b.position.x,
+          a.position.y - b.position.y,
+        )
+        minGap = Math.min(minGap, distance - (a.radius + b.radius))
+      }
+    }
+    expect(minGap).toBeGreaterThanOrEqual(-0.5)
+
+    // Nothing is animating: stepping does not move the board.
+    const settled = restored.bubbles.map((bubble) => ({ ...bubble.position }))
+    for (let step = 0; step < 10; step += 1) {
+      world.step(world.config.timestep)
+    }
+    expect(restored.bubbles.map((bubble) => bubble.position)).toEqual(settled)
   })
 
   it('keeps groups when items are reordered', () => {

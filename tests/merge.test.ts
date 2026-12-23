@@ -72,7 +72,7 @@ describe('tryMerge', () => {
     expect(a1.radius).toBeCloseTo(BASE_BUBBLE_RADIUS * Math.sqrt(3))
   })
 
-  it('records a nested merge structure', () => {
+  it('appends a single word to the larger group', () => {
     const state = makeState()
     const [first, second, third] = bubblesOf(state, 'a')
     const text = (bubble: Bubble): string =>
@@ -81,9 +81,35 @@ describe('tryMerge', () => {
     tryMerge(state, second.id, third.id)
     tryMerge(state, first.id, second.id)
 
+    // The group is the larger side, so it stays on the left and the single
+    // word is appended flat.
     expect(first.structure).toEqual([
+      text(second),
+      text(third),
       text(first),
-      [text(second), text(third)],
+    ])
+  })
+
+  it('nests a group merged into a group', () => {
+    const state = createGame({
+      categories: [
+        { id: 'a', name: 'A', enabled: true, items: ['a1', 'a2', 'a3', 'a4'] },
+      ],
+      seed: 1,
+      now: 0,
+    })
+    const [a1, a2, a3, a4] = bubblesOf(state, 'a')
+    const text = (bubble: Bubble): string =>
+      state.words.get(bubble.wordIds[0])?.text ?? ''
+
+    tryMerge(state, a1.id, a2.id)
+    tryMerge(state, a3.id, a4.id)
+    tryMerge(state, a1.id, a3.id)
+
+    expect(a1.structure).toEqual([
+      text(a1),
+      text(a2),
+      [text(a3), text(a4)],
     ])
   })
 

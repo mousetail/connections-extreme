@@ -89,6 +89,26 @@ describe('mergeStructures', () => {
       mergeStructures(['Permit', 'Visa'], ['Passport', 'Diploma']),
     ).toEqual(['Permit', 'Visa', ['Passport', 'Diploma']])
   })
+
+  it('uses the larger group as the base', () => {
+    // A single word merged into a group keeps the group on the left.
+    expect(mergeStructures('dodgeball', ['hockey', 'tennis'])).toEqual([
+      'hockey',
+      'tennis',
+      'dodgeball',
+    ])
+
+    // A single word merged into a nested group is appended flat.
+    expect(
+      mergeStructures(['dodgeball', ['hockey', 'tennis']], 'badminton'),
+    ).toEqual(['dodgeball', ['hockey', 'tennis'], 'badminton'])
+  })
+
+  it('keeps ties left-to-right', () => {
+    expect(
+      mergeStructures(['dodgeball', 'hockey'], ['tennis', 'badminton']),
+    ).toEqual(['dodgeball', 'hockey', ['tennis', 'badminton']])
+  })
 })
 
 describe('currentMerges', () => {

@@ -25,14 +25,22 @@ export function structureForBubble(
 /**
  * Combine two merge structures.
  *
- * The survivor's list is extended with the absorbed structure. A single word is
- * appended flat; a group is appended as a nested list. This is what produces
- * `["Permit", "Visa", ["Passport", "Diploma"]]` when a group is merged into a
- * group that already contains single words.
+ * The larger group (by word count) becomes the base so the tree stays shallow
+ * and readable; ties keep `a` on the left. The smaller structure is appended:
+ * a single word is appended flat, while a group is appended as a nested list.
+ *
+ * This produces, for example:
+ *
+ * - `mergeStructures('dodgeball', 'hockey')` → `['dodgeball', 'hockey']`
+ * - `mergeStructures('dodgeball', ['hockey', 'tennis'])` →
+ *   `['hockey', 'tennis', 'dodgeball']`
+ * - `mergeStructures(['dodgeball', 'hockey'], ['tennis', 'badminton'])` →
+ *   `['dodgeball', 'hockey', ['tennis', 'badminton']]`
  */
 export function mergeStructures(a: MergeNode, b: MergeNode): MergeNode[] {
-  const list = typeof a === 'string' ? [a] : a
-  return [...list, b]
+  const [base, extra] = countLeaves(b) > countLeaves(a) ? [b, a] : [a, b]
+  const list = typeof base === 'string' ? [base] : base
+  return [...list, extra]
 }
 
 /**

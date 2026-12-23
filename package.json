@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "validate:categories": "tsx scripts/validate-categories.ts"
+    "validate:categories": "tsx scripts/validate-categories.ts",
+    "analytics": "tsx scripts/analytics-dashboard.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -13,7 +13,7 @@ dist-ssr
 *.local
 
 # Generated analytics dashboard
-analytics/
+/analytics
 
 # Editor directories and files
 .vscode/*

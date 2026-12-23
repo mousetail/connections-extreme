@@ -19,6 +19,7 @@ import {
   truncateUtf8,
 } from '../src/analytics/stats.ts'
 import type { AnalyticsStats } from '../src/analytics/types.ts'
+import { GIT_COMMIT } from '../src/analytics/version.ts'
 import type { CategoryConfig } from '../src/data/schema.ts'
 import { createGame } from '../src/game/createGame.ts'
 import {
@@ -182,7 +183,15 @@ describe('buildPayload', () => {
       searches: 2,
       recentSearches: ['visa'],
       merges: [['Permit', 'Visa']],
+      gitCommit: GIT_COMMIT,
     })
+  })
+})
+
+describe('GIT_COMMIT', () => {
+  it('is a non-empty string', () => {
+    expect(typeof GIT_COMMIT).toBe('string')
+    expect(GIT_COMMIT.length).toBeGreaterThan(0)
   })
 })
 

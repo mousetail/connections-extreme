@@ -289,30 +289,33 @@ function pairRows(pairs: readonly PairStat[], limit: number): string[][] {
   return pairs.slice(0, limit).map((pair) => [
     escapeHtml(pair.a),
     escapeHtml(pair.b),
-    integer(pair.count),
+    integer(pair.players),
   ])
 }
 
 const PAIR_COLUMNS: Column[] = [
   { label: 'Word A' },
   { label: 'Word B' },
-  { label: 'Count', numeric: true },
+  { label: 'Players', numeric: true },
 ]
 
 function renderPairs(analysis: Analysis): string {
-  const { coOccurrence, firstMerges } = analysis.pairs
+  const { coOccurrence, independentMerges } = analysis.pairs
   return `<section>
   <h2>Word pairs</h2>
   <p class="note">
-    <strong>First merges</strong> are the earliest pair in each group (the deepest nested pair),
-    i.e. the association players reach for first. <strong>Co-occurring pairs</strong> are any two
-    words that ended up in the same group; completed categories contribute every pair, so this
-    view is dominated by the categories that get solved.
+    <strong>Independent merges</strong> are pairs that merged while neither word was already part
+    of a group, i.e. the associations players reach for first. The merge tree is reconstructed
+    exactly, so every sub-group merged in whole contributes its own pair. <strong>Co-occurring
+    pairs</strong> are any two words that ended up in the same group; completed categories
+    contribute every pair, so this view is dominated by the categories that get solved. Counts
+    are the number of distinct players, using each player's latest board, so a player who pings
+    many times is not counted more than once.
   </p>
   <div class="split">
     <div>
-      <h3>Most common first merges</h3>
-      ${table(PAIR_COLUMNS, pairRows(firstMerges, 25))}
+      <h3>Most common independent merges</h3>
+      ${table(PAIR_COLUMNS, pairRows(independentMerges, 25))}
     </div>
     <div>
       <h3>Most common co-occurring pairs</h3>
@@ -394,8 +397,10 @@ function renderMethodology(): string {
       short of the current config.</li>
     <li>Merges are always within a category (cross-category merges fail), so word pairs are
       always same-category associations.</li>
-    <li>The merge tree is lossy: a single word appended to a group flattens the list, so
-      "first merges" is a best-effort reconstruction of the earliest pair.</li>
+    <li>The merge tree is reconstructed exactly: the larger group is always the base and the
+      smaller one is appended, so the first two elements of a list are the pair that started the
+      base group and every nested list is a group merged in whole. "Independent merges" are the
+      pairs that merged while neither word was already in a group.</li>
     <li>Counters are cumulative per player; averages use each player's highest reported value.</li>
     <li>Each ping carries the git commit the client was built from, so a solve can be
       checked against the exact categories in that revision.</li>
@@ -466,6 +471,7 @@ h3 { font-size: 15px; margin: 0 0 8px; }
     transparent 3px 6px
   );
   opacity: 0.5;
+  border-right: 2px solid var(--ink);
 }
 .bar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .legend { display: flex; gap: 18px; margin: 0 0 12px; font-size: 12px; color: var(--muted); }

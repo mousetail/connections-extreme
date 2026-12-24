@@ -82,7 +82,12 @@ export interface WordStat {
 export interface PairStat {
   a: string
   b: string
-  count: number
+  /**
+   * Number of distinct players who produced this pair, counted once per player
+   * (from their latest board) so a player who pings many times does not inflate
+   * the count.
+   */
+  players: number
 }
 
 export interface SearchStat {
@@ -120,8 +125,12 @@ export interface Analysis {
   pairs: {
     /** Pairs of words that appear together in the same group. */
     coOccurrence: PairStat[]
-    /** The first merge of each group (the deepest nested pair). */
-    firstMerges: PairStat[]
+    /**
+     * Pairs of words that merged while neither was already part of a group.
+     * Reconstructed exactly from the merge tree (one per sub-group merged in
+     * whole), so this is not a best-effort approximation.
+     */
+    independentMerges: PairStat[]
   }
   searches: SearchStat[]
   players: PlayerStat[]

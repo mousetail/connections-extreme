@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CategoryConfig } from '../src/data/schema.ts'
-import { analyze, collectLeaves, firstMergePair, normalizeWord } from '../scripts/analytics/analyze.ts'
+import { analyze, collectLeaves, independentMergePairs, normalizeWord } from '../scripts/analytics/analyze.ts'
 import { fetchAllPings } from '../scripts/analytics/fetch.ts'
 import { renderDashboard } from '../scripts/analytics/render.ts'
 import type { Ping } from '../scripts/analytics/types.ts'
@@ -33,22 +33,36 @@ describe('collectLeaves', () => {
   })
 })
 
-describe('firstMergePair', () => {
-  it('returns null for a single word', () => {
-    expect(firstMergePair('a')).toBeNull()
+describe('independentMergePairs', () => {
+  it('returns no pairs for a single word', () => {
+    expect(independentMergePairs('a')).toEqual([])
   })
 
   it('returns the first two leaves of a flat list', () => {
-    expect(firstMergePair(['a', 'b', 'c'])).toEqual(['a', 'b'])
+    expect(independentMergePairs(['a', 'b', 'c'])).toEqual([['a', 'b']])
   })
 
   it('descends into a nested group', () => {
-    expect(firstMergePair(['a', ['b', 'c']])).toEqual(['b', 'c'])
-    expect(firstMergePair(['a', ['b', ['c', 'd']]])).toEqual(['c', 'd'])
+    expect(independentMergePairs(['a', ['b', 'c']])).toEqual([['b', 'c']])
+    expect(independentMergePairs(['a', ['b', ['c', 'd']]])).toEqual([['c', 'd']])
   })
 
   it('descends into a leading nested group', () => {
-    expect(firstMergePair([['a', 'b'], 'c'])).toEqual(['a', 'b'])
+    expect(independentMergePairs([['a', 'b'], 'c'])).toEqual([['a', 'b']])
+  })
+
+  it('returns every sub-group that was merged in whole', () => {
+    expect(independentMergePairs(['a', 'b', ['c', 'd'], ['e', 'f']])).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+      ['e', 'f'],
+    ])
+  })
+
+  it('does not pair a word that was already in a group', () => {
+    // gamma and alpha merged first, so alpha+beta is not an independent merge.
+    expect(independentMergePairs(['gamma', 'alpha', 'beta'])).toEqual([['gamma', 'alpha']])
+    expect(independentMergePairs(['alpha', 'gamma', 'beta'])).toEqual([['alpha', 'gamma']])
   })
 })
 
@@ -130,14 +144,17 @@ describe('analyze', () => {
     expect(a3?.avgGroupSize).toBeCloseTo(5 / 3)
   })
 
-  it('ranks the most common first merges', () => {
-    expect(analysis.pairs.firstMerges[0]).toEqual({ a: 'a1', b: 'a2', count: 2 })
-    expect(analysis.pairs.firstMerges).toContainEqual({ a: 'b1', b: 'b2', count: 1 })
+  it('ranks the most common independent merges', () => {
+    // Only p1's latest board counts, which holds the a-group.
+    expect(analysis.pairs.independentMerges).toEqual([{ a: 'a1', b: 'a2', players: 1 }])
   })
 
   it('counts co-occurring pairs', () => {
-    const top = analysis.pairs.coOccurrence[0]
-    expect(top).toEqual({ a: 'a1', b: 'a2', count: 2 })
+    expect(analysis.pairs.coOccurrence).toEqual([
+      { a: 'a1', b: 'a2', players: 1 },
+      { a: 'a1', b: 'a3', players: 1 },
+      { a: 'a2', b: 'a3', players: 1 },
+    ])
   })
 
   it('aggregates search terms per player', () => {
@@ -194,6 +211,30 @@ describe('analyze', () => {
     expect(empty.overview.avgMergesPerPing).toBe(0)
     expect(empty.categories.every((category) => category.completionRate === 0)).toBe(true)
     expect(empty.categories.every((category) => category.almostRate === 0)).toBe(true)
+  })
+})
+
+describe('analyze (per-player pair counting)', () => {
+  it('counts a pair once per player, not once per ping', () => {
+    const pings: Ping[] = [
+      ping({ playerId: 'p1', receivedAt: '2026-01-01T00:00:00Z', merges: [['a1', 'a2']] }),
+      ping({ playerId: 'p1', receivedAt: '2026-01-02T00:00:00Z', merges: [['a1', 'a2']] }),
+      ping({ playerId: 'p1', receivedAt: '2026-01-03T00:00:00Z', merges: [['a1', 'a2']] }),
+      ping({ playerId: 'p2', receivedAt: '2026-01-01T00:00:00Z', merges: [['a1', 'a2']] }),
+    ]
+    const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
+    expect(analysis.pairs.independentMerges).toEqual([{ a: 'a1', b: 'a2', players: 2 }])
+    expect(analysis.pairs.coOccurrence).toEqual([{ a: 'a1', b: 'a2', players: 2 }])
+  })
+
+  it("uses each player's latest board", () => {
+    // A restart: only the most recent board should count.
+    const pings: Ping[] = [
+      ping({ playerId: 'p1', receivedAt: '2026-01-01T00:00:00Z', merges: [['a1', 'a2']] }),
+      ping({ playerId: 'p1', receivedAt: '2026-01-02T00:00:00Z', merges: [['b1', 'b2']] }),
+    ]
+    const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
+    expect(analysis.pairs.independentMerges).toEqual([{ a: 'b1', b: 'b2', players: 1 }])
   })
 })
 

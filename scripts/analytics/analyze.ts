@@ -42,35 +42,41 @@ export function collectLeaves(node: MergeNode, out: string[] = []): string[] {
 }
 
 /**
- * The first merge that formed a group: the deepest, left-most sibling pair of
- * leaves.
+ * Every independent merge in a group: a pair of words that merged while neither
+ * was already part of a group.
  *
- * `mergeStructures` appends the absorbed bubble to the survivor's list, so the
- * list order is roughly chronological and the deepest nested pair is the
- * earliest merge. Flat lists (a single word appended to a group) lose the
- * intermediate steps, so this is a best-effort reconstruction.
+ * `mergeStructures` always keeps the larger group as the base and appends the
+ * smaller one, so the structure is lossless and the tree can be reconstructed
+ * exactly:
+ *
+ * - The first two elements of a list are the pair that started the base group
+ *   (the base is the biggest group, so its own root pair sits at the front).
+ * - Every nested list is a group that was merged in whole, and therefore has
+ *   its own root pair.
+ * - A single word appended flat was never part of a group, so it contributes no
+ *   pair.
+ *
+ * A group of `n` words therefore yields one independent merge per sub-group
+ * that was ever merged in as a unit (a group built purely by absorbing single
+ * words yields exactly one).
  */
-export function firstMergePair(node: MergeNode): [string, string] | null {
-  if (typeof node === 'string') return null
+export function independentMergePairs(node: MergeNode): [string, string][] {
+  if (typeof node === 'string') return []
 
+  const pairs: [string, string][] = []
   const first = node[0]
   const second = node[1]
-
   if (typeof first === 'string' && typeof second === 'string') {
-    return [first, second]
+    pairs.push([first, second])
   }
 
-  if (first !== undefined && typeof first !== 'string') {
-    const nested = firstMergePair(first)
-    if (nested !== null) return nested
+  for (const child of node) {
+    if (typeof child !== 'string') {
+      pairs.push(...independentMergePairs(child))
+    }
   }
 
-  if (second !== undefined && typeof second !== 'string') {
-    const nested = firstMergePair(second)
-    if (nested !== null) return nested
-  }
-
-  return null
+  return pairs
 }
 
 function pairKey(a: string, b: string): string {
@@ -86,9 +92,9 @@ function addPair(
   const key = pairKey(normalizeWord(a), normalizeWord(b))
   const entry = map.get(key)
   if (entry === undefined) {
-    map.set(key, { a, b, count: 1 })
+    map.set(key, { a, b, players: 1 })
   } else {
-    entry.count += 1
+    entry.players += 1
   }
 }
 
@@ -126,6 +132,19 @@ function dateRange(values: readonly string[]): {
   }
 
   return { first, last }
+}
+
+/**
+ * Whether `candidate` is at least as recent as `current`.
+ *
+ * Pings arrive oldest-first, so when timestamps are missing or unparseable we
+ * fall back to array order (the later ping wins).
+ */
+function isLaterPing(candidate: Ping, current: Ping): boolean {
+  const candidateTime = Date.parse(candidate.receivedAt)
+  const currentTime = Date.parse(current.receivedAt)
+  if (Number.isNaN(candidateTime) || Number.isNaN(currentTime)) return true
+  return candidateTime >= currentTime
 }
 
 interface WordAccum {
@@ -198,7 +217,7 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
   }
 
   const coOccurrence = new Map<string, PairStat>()
-  const firstMerges = new Map<string, PairStat>()
+  const independentMerges = new Map<string, PairStat>()
 
   const playerAccum = new Map<string, PlayerStat>()
   const playerTerms = new Map<string, Set<string>>()
@@ -211,6 +230,17 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
 
   let totalMerges = 0
   let totalMergedWords = 0
+
+  // Pair counts are per player, not per ping: a player who pings many times
+  // would otherwise dominate every pair they have ever made. Each player
+  // contributes only their latest board.
+  const latestPingByPlayer = new Map<string, Ping>()
+  for (const ping of pings) {
+    const current = latestPingByPlayer.get(ping.playerId)
+    if (current === undefined || isLaterPing(ping, current)) {
+      latestPingByPlayer.set(ping.playerId, ping)
+    }
+  }
 
   for (const ping of pings) {
     const groups = Array.isArray(ping.merges) ? ping.merges : []
@@ -277,17 +307,6 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       if (completed || largest >= total - 1) accum.almostCompletions += 1
     }
 
-    for (const group of groups) {
-      const leaves = collectLeaves(group)
-      for (let i = 0; i < leaves.length; i += 1) {
-        for (let j = i + 1; j < leaves.length; j += 1) {
-          addPair(coOccurrence, leaves[i], leaves[j])
-        }
-      }
-      const first = firstMergePair(group)
-      if (first !== null) addPair(firstMerges, first[0], first[1])
-    }
-
     const player = playerAccum.get(ping.playerId) ?? {
       playerId: ping.playerId,
       pings: 0,
@@ -324,6 +343,22 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     version.players.add(ping.playerId)
     if (ping.receivedAt !== '') version.dates.push(ping.receivedAt)
     versionAccum.set(commit, version)
+  }
+
+  // Count pairs once per player, using each player's latest board.
+  for (const ping of latestPingByPlayer.values()) {
+    const groups = Array.isArray(ping.merges) ? ping.merges : []
+    for (const group of groups) {
+      const leaves = collectLeaves(group)
+      for (let i = 0; i < leaves.length; i += 1) {
+        for (let j = i + 1; j < leaves.length; j += 1) {
+          addPair(coOccurrence, leaves[i], leaves[j])
+        }
+      }
+      for (const [a, b] of independentMergePairs(group)) {
+        addPair(independentMerges, a, b)
+      }
+    }
   }
 
   const players: PlayerStat[] = [...playerAccum.values()]
@@ -418,7 +453,7 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
 
   const sortPairs = (map: Map<string, PairStat>): PairStat[] =>
     [...map.values()].sort(
-      (a, b) => b.count - a.count || a.a.localeCompare(b.a) || a.b.localeCompare(b.b),
+      (a, b) => b.players - a.players || a.a.localeCompare(b.a) || a.b.localeCompare(b.b),
     )
 
   return {
@@ -428,7 +463,7 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     words: wordStats,
     pairs: {
       coOccurrence: sortPairs(coOccurrence),
-      firstMerges: sortPairs(firstMerges),
+      independentMerges: sortPairs(independentMerges),
     },
     searches: searchStats,
     players,

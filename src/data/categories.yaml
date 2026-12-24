@@ -502,7 +502,7 @@ categories:
       - "Mechanic"
       - "Painter"
       - "Lab Technician"
-      - "Farmer"
+      - "Bus Driver"
       - "Dentist"
       - "Accountant"
       - "Lawyer"
@@ -922,7 +922,7 @@ categories:
     items:
       - Sirius
       - Canopus
-      - Alpha Centouri
+      - Alpha Centauri
       - Arcturus
       - Vega
       - Capella

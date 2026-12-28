@@ -1,10 +1,13 @@
-import type { AnalyticsStats } from './types.ts'
+import type { AnalyticsStats, MistakePair } from './types.ts'
 
 /** `localStorage` key for the per-game analytics counters. */
 export const ANALYTICS_STATS_KEY = '20by20.analytics'
 
 /** Number of recent searches included in a ping. */
 export const RECENT_SEARCH_LIMIT = 3
+
+/** Maximum number of mistakes reported in a single ping. */
+export const RECENT_MISTAKE_LIMIT = 10
 
 /** Maximum UTF-8 byte length of a recent search, matching the backend cap. */
 export const MAX_RECENT_SEARCH_BYTES = 200
@@ -22,6 +25,7 @@ export function defaultAnalyticsStats(playerId: string): AnalyticsStats {
     dragsWithoutMerge: 0,
     searches: 0,
     recentSearches: [],
+    recentMistakes: [],
   }
 }
 
@@ -47,6 +51,7 @@ export function loadAnalyticsStats(
         .map((entry) => truncateUtf8(entry, MAX_RECENT_SEARCH_BYTES))
         .filter((entry) => entry !== '')
         .slice(0, RECENT_SEARCH_LIMIT),
+      recentMistakes: mistakePairs(parsed.recentMistakes),
     }
   } catch {
     return defaultAnalyticsStats(playerId)
@@ -125,4 +130,30 @@ function stringArray(value: unknown): string[] {
     if (trimmed !== '') entries.push(trimmed)
   }
   return entries
+}
+
+function mistakePairs(value: unknown): MistakePair[] {
+  if (!Array.isArray(value)) return []
+
+  const pairs: MistakePair[] = []
+  for (const entry of value) {
+    const pair = mistakePair(entry)
+    if (pair !== null) pairs.push(pair)
+  }
+  return pairs.slice(0, RECENT_MISTAKE_LIMIT)
+}
+
+function mistakePair(value: unknown): MistakePair | null {
+  if (!isRecord(value)) return null
+
+  return {
+    draggedCategory: stringOrEmpty(value.draggedCategory),
+    targetCategory: stringOrEmpty(value.targetCategory),
+    draggedWords: stringArray(value.draggedWords),
+    targetWords: stringArray(value.targetWords),
+  }
+}
+
+function stringOrEmpty(value: unknown): string {
+  return typeof value === 'string' ? value : ''
 }

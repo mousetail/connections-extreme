@@ -354,6 +354,38 @@ function renderSearches(analysis: Analysis): string {
 </section>`
 }
 
+function renderMistakes(analysis: Analysis): string {
+  const mistakes = analysis.mistakes
+  if (mistakes.length === 0) {
+    return `<section><h2>Mistakes</h2><p class="empty">No mistakes recorded.</p></section>`
+  }
+
+  const rows = mistakes.slice(0, 50).map((mistake) => [
+    escapeHtml(mistake.a),
+    escapeHtml(mistake.b),
+    integer(mistake.players),
+    integer(mistake.occurrences),
+  ])
+
+  return `<section>
+  <h2>Mistakes</h2>
+  <p class="note">
+    Pairs of categories players tried to merge. The client reports the mistakes it has not yet
+    sent, so each ping carries a window since the player's previous ping. "Players" counts
+    distinct players who made the mistake; "occurrences" counts every time it was reported.
+  </p>
+  ${table(
+    [
+      { label: 'Category A' },
+      { label: 'Category B' },
+      { label: 'Players', numeric: true },
+      { label: 'Occurrences', numeric: true },
+    ],
+    rows,
+  )}
+</section>`
+}
+
 function renderPlayers(analysis: Analysis): string {
   const players = analysis.players
   if (players.length === 0) {
@@ -557,6 +589,7 @@ export function renderDashboard(analysis: Analysis): string {
     ${renderWords(analysis)}
     ${renderPairs(analysis)}
     ${renderSearches(analysis)}
+    ${renderMistakes(analysis)}
     ${renderPlayers(analysis)}
     ${renderMethodology()}
   </main>

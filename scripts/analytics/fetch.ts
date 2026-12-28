@@ -1,3 +1,4 @@
+import type { MistakePair } from '../../src/analytics/types.ts'
 import { isMergeNode } from '../../src/game/mergeTree.ts'
 import type { MergeNode } from '../../src/game/types.ts'
 import type { Ping } from './types.ts'
@@ -29,6 +30,26 @@ function isMergeGroup(value: unknown): value is MergeNode[] {
   return Array.isArray(value) && value.every(isMergeNode)
 }
 
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : []
+}
+
+function parseMistakePair(value: unknown): MistakePair | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as Record<string, unknown>
+
+  return {
+    draggedCategory:
+      typeof record.draggedCategory === 'string' ? record.draggedCategory : '',
+    targetCategory:
+      typeof record.targetCategory === 'string' ? record.targetCategory : '',
+    draggedWords: stringList(record.draggedWords),
+    targetWords: stringList(record.targetWords),
+  }
+}
+
 function parsePing(value: unknown): Ping | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
@@ -44,12 +65,19 @@ function parsePing(value: unknown): Ping | null {
     ? record.merges.filter(isMergeGroup)
     : []
 
+  const recentMistakes = Array.isArray(record.recentMistakes)
+    ? record.recentMistakes
+        .map(parseMistakePair)
+        .filter((pair): pair is MistakePair => pair !== null)
+    : []
+
   return {
     playerId,
     mistakes: toNumber(record.mistakes),
     dragsWithoutMerge: toNumber(record.dragsWithoutMerge),
     searches: toNumber(record.searches),
     recentSearches,
+    recentMistakes,
     merges,
     receivedAt: typeof record.receivedAt === 'string' ? record.receivedAt : '',
     gitCommit: typeof record.gitCommit === 'string' ? record.gitCommit : undefined,

@@ -1,3 +1,4 @@
+import type { MistakePair } from '../../src/analytics/types.ts'
 import type { MergeNode } from '../../src/game/types.ts'
 
 /**
@@ -13,6 +14,12 @@ export interface Ping {
   dragsWithoutMerge: number
   searches: number
   recentSearches: string[]
+  /**
+   * Rejected merges the client had not reported yet when it sent this ping,
+   * newest first and capped by the client. Unlike the counters, this is a
+   * window since the player's previous ping, not a cumulative total.
+   */
+  recentMistakes: MistakePair[]
   /** Every group of 2+ words on the board when the ping was sent. */
   merges: MergeNode[][]
   receivedAt: string
@@ -98,6 +105,21 @@ export interface SearchStat {
   occurrences: number
 }
 
+/**
+ * A pair of categories that players tried to merge. The two categories are
+ * unordered: a mistake is the same confusion whichever bubble was dragged.
+ */
+export interface MistakeStat {
+  /** One of the two confused categories. */
+  a: string
+  /** The other confused category. */
+  b: string
+  /** Number of distinct players who made this mistake. */
+  players: number
+  /** Raw occurrences across all pings (inflated by repeat pings). */
+  occurrences: number
+}
+
 export interface PlayerStat {
   playerId: string
   pings: number
@@ -133,6 +155,8 @@ export interface Analysis {
     independentMerges: PairStat[]
   }
   searches: SearchStat[]
+  /** Category pairs that players tried to merge, most confused first. */
+  mistakes: MistakeStat[]
   players: PlayerStat[]
   /** Distinct client builds, newest activity first. */
   versions: VersionStat[]

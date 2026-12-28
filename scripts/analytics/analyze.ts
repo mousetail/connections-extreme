@@ -3,6 +3,7 @@ import type { MergeNode } from '../../src/game/types.ts'
 import type {
   Analysis,
   CategoryStat,
+  MistakeStat,
   Overview,
   PairStat,
   Ping,
@@ -219,6 +220,11 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
   const coOccurrence = new Map<string, PairStat>()
   const independentMerges = new Map<string, PairStat>()
 
+  const mistakeAccum = new Map<
+    string,
+    { a: string; b: string; players: Set<string>; occurrences: number }
+  >()
+
   const playerAccum = new Map<string, PlayerStat>()
   const playerTerms = new Map<string, Set<string>>()
   const termDisplay = new Map<string, string>()
@@ -333,6 +339,26 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     }
     playerTerms.set(ping.playerId, terms)
 
+    const recentMistakes = Array.isArray(ping.recentMistakes)
+      ? ping.recentMistakes
+      : []
+    for (const mistake of recentMistakes) {
+      const [a, b] =
+        mistake.draggedCategory <= mistake.targetCategory
+          ? [mistake.draggedCategory, mistake.targetCategory]
+          : [mistake.targetCategory, mistake.draggedCategory]
+      const key = `${a}${PAIR_SEPARATOR}${b}`
+      const entry = mistakeAccum.get(key) ?? {
+        a,
+        b,
+        players: new Set<string>(),
+        occurrences: 0,
+      }
+      entry.players.add(ping.playerId)
+      entry.occurrences += 1
+      mistakeAccum.set(key, entry)
+    }
+
     const commit = ping.gitCommit ?? 'unknown'
     const version = versionAccum.get(commit) ?? {
       pings: 0,
@@ -439,6 +465,20 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     (a, b) => b.players - a.players || b.occurrences - a.occurrences || a.term.localeCompare(b.term),
   )
 
+  const mistakes: MistakeStat[] = [...mistakeAccum.values()].map((entry) => ({
+    a: entry.a,
+    b: entry.b,
+    players: entry.players.size,
+    occurrences: entry.occurrences,
+  }))
+  mistakes.sort(
+    (a, b) =>
+      b.players - a.players ||
+      b.occurrences - a.occurrences ||
+      a.a.localeCompare(b.a) ||
+      a.b.localeCompare(b.b),
+  )
+
   const versions: VersionStat[] = [...versionAccum.entries()].map(([commit, accum]) => {
     const range = dateRange(accum.dates)
     return {
@@ -466,6 +506,7 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       independentMerges: sortPairs(independentMerges),
     },
     searches: searchStats,
+    mistakes,
     players,
     versions,
   }

@@ -65,8 +65,29 @@ const bootstrap = (): void => {
 
   const saved = loadGame(categories.categories)
   const state = saved ?? createGame({ categories: categories.categories })
+
+  // The backend rejected our pings with a 400 several times, which usually means
+  // it now expects a field this build does not send. Offer a reload to update.
+  const showUpdatePrompt = (): void => {
+    const dialog = createConfirmDialog({
+      title: 'Update available',
+      message:
+        'The game could not send its statistics. A newer version may be available. Reload the page to update.',
+      confirmLabel: 'Reload',
+      cancelLabel: 'Later',
+      onConfirm: () => window.location.reload(),
+    })
+
+    app.append(dialog.element)
+    dialog.focus()
+  }
+
   // A fresh board starts a new set of per-game analytics counters.
-  const analytics = createAnalytics({ state, reset: saved === null })
+  const analytics = createAnalytics({
+    state,
+    reset: saved === null,
+    onOutdated: showUpdatePrompt,
+  })
   const world = new PhysicsWorld(state)
   const camera = new Camera(world.bounds)
   const saves = createSaveTracker()
@@ -195,6 +216,7 @@ const bootstrap = (): void => {
       } else if (result.kind === 'rejected') {
         saves.markDirty()
         analytics.recordDragWithoutMerge()
+        analytics.recordMistake(draggedId, targetId)
         world.onReject(draggedId, targetId)
       } else {
         world.resolve()

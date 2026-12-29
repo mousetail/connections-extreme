@@ -264,6 +264,7 @@ const bootstrap = (): void => {
     camera,
     pointer: input,
     onSearch: (query) => analytics.recordSearch(query),
+    onPartialSearch: () => analytics.recordPartialSearch(),
   })
   hud.bar.append(search.element)
   hud.element.append(search.overlay)

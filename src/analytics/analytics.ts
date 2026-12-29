@@ -64,6 +64,11 @@ export interface Analytics {
   recordMistake(aId: string, bId: string): void
   /** Count a committed search and remember it. */
   recordSearch(query: string): void
+  /**
+   * Count a debounced query typed in the search box, whether or not it was
+   * later committed.
+   */
+  recordPartialSearch(): void
   /** Decide whether to ping after a merge and send the payload. */
   recordMerge(aWords: number, bWords: number): void
   /** A snapshot of the current counters. */
@@ -108,6 +113,7 @@ export function buildPayload(
     mistakes: state.mistakes,
     dragsWithoutMerge: stats.dragsWithoutMerge,
     searches: stats.searches,
+    partialSearches: stats.partialSearches,
     recentSearches: [...stats.recentSearches],
     recentMistakes: stats.recentMistakes.map(cloneMistakePair),
     merges: currentMerges(state),
@@ -218,6 +224,11 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     persist()
   }
 
+  const recordPartialSearch = (): void => {
+    stats = { ...stats, partialSearches: stats.partialSearches + 1 }
+    persist()
+  }
+
   const recordMerge = (aWords: number, bWords: number): void => {
     if (!shouldPing(aWords, bWords, random)) return
     const payload = buildPayload(state, stats)
@@ -236,6 +247,7 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     recordDragWithoutMerge,
     recordMistake,
     recordSearch,
+    recordPartialSearch,
     recordMerge,
     stats: () => ({
       ...stats,

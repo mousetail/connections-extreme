@@ -24,6 +24,7 @@ export function defaultAnalyticsStats(playerId: string): AnalyticsStats {
     playerId,
     dragsWithoutMerge: 0,
     searches: 0,
+    partialSearches: 0,
     recentSearches: [],
     recentMistakes: [],
   }
@@ -47,6 +48,7 @@ export function loadAnalyticsStats(
       playerId,
       dragsWithoutMerge: nonNegativeInteger(parsed.dragsWithoutMerge),
       searches: nonNegativeInteger(parsed.searches),
+      partialSearches: nonNegativeInteger(parsed.partialSearches),
       recentSearches: stringArray(parsed.recentSearches)
         .map((entry) => truncateUtf8(entry, MAX_RECENT_SEARCH_BYTES))
         .filter((entry) => entry !== '')

@@ -4,6 +4,7 @@ import {
   buildPayload,
   createAnalytics,
   LOCAL_BASE_URL,
+  OUTDATED_PING_THRESHOLD,
   PARTIAL_MERGE_PING_CHANCE,
   PRODUCTION_BASE_URL,
   shouldPing,
@@ -14,6 +15,7 @@ import {
   ANALYTICS_STATS_KEY,
   loadAnalyticsStats,
   MAX_RECENT_SEARCH_BYTES,
+  RECENT_MISTAKE_LIMIT,
   RECENT_SEARCH_LIMIT,
   saveAnalyticsStats,
   truncateUtf8,
@@ -51,6 +53,17 @@ function makeState(items: string[]): GameState {
   return createGame({ categories: makeCategories(items), seed: 1, now: 0 })
 }
 
+function makeTwoCategoryState(): GameState {
+  return createGame({
+    categories: [
+      { id: 'travel', name: 'Travel', enabled: true, items: ['Permit', 'Visa'] },
+      { id: 'food', name: 'Food', enabled: true, items: ['Apple', 'Bread'] },
+    ],
+    seed: 1,
+    now: 0,
+  })
+}
+
 function bubbleFor(state: GameState, text: string) {
   const bubble = state.bubbles.find((candidate) => {
     const word = state.words.get(candidate.wordIds[0])
@@ -70,7 +83,9 @@ function stats(overrides: Partial<AnalyticsStats> = {}): AnalyticsStats {
     playerId: 'a'.repeat(32),
     dragsWithoutMerge: 0,
     searches: 0,
+    partialSearches: 0,
     recentSearches: [],
+    recentMistakes: [],
     ...overrides,
   }
 }
@@ -181,7 +196,9 @@ describe('buildPayload', () => {
       mistakes: 3,
       dragsWithoutMerge: 4,
       searches: 2,
+      partialSearches: 0,
       recentSearches: ['visa'],
+      recentMistakes: [],
       merges: [['Permit', 'Visa']],
       gitCommit: GIT_COMMIT,
     })
@@ -213,27 +230,42 @@ describe('analyticsEndpoint', () => {
 })
 
 describe('submitAnalytics', () => {
-  it('posts JSON and never throws on failure', async () => {
+  it('posts JSON and reports success', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }))
     const payload = buildPayload(makeState(['a']), stats())
 
-    await submitAnalytics(
+    const outcome = await submitAnalytics(
       payload,
       fetchMock as unknown as typeof fetch,
       'https://example.test/20x20-stats',
     )
 
+    expect(outcome).toBe('ok')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('https://example.test/20x20-stats')
     expect(init.method).toBe('POST')
     expect(init.headers['Content-Type']).toBe('application/json')
     expect(JSON.parse(init.body)).toEqual(payload)
+  })
+
+  it('reports a 400 as rejected and other failures as errors', async () => {
+    const payload = buildPayload(makeState(['a']), stats())
+
+    const badRequest = vi.fn().mockResolvedValue(new Response(null, { status: 400 }))
+    await expect(
+      submitAnalytics(payload, badRequest as unknown as typeof fetch),
+    ).resolves.toBe('rejected')
+
+    const serverError = vi.fn().mockResolvedValue(new Response(null, { status: 500 }))
+    await expect(
+      submitAnalytics(payload, serverError as unknown as typeof fetch),
+    ).resolves.toBe('error')
 
     const failing = vi.fn().mockRejectedValue(new Error('offline'))
     await expect(
       submitAnalytics(payload, failing as unknown as typeof fetch),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe('error')
   })
 })
 
@@ -356,6 +388,24 @@ describe('createAnalytics', () => {
     )
   })
 
+  it('counts partial searches and persists them', () => {
+    const storage = new MemoryStorage()
+    const analytics = createAnalytics({
+      state: makeState(['a']),
+      storage,
+      playerStorage: storage,
+      random: () => 0.5,
+    })
+
+    analytics.recordPartialSearch()
+    analytics.recordPartialSearch()
+
+    expect(analytics.stats().partialSearches).toBe(2)
+    expect(
+      loadAnalyticsStats(analytics.stats().playerId, storage).partialSearches,
+    ).toBe(2)
+  })
+
   it('deduplicates recent searches case-insensitively', () => {
     const analytics = createAnalytics({
       state: makeState(['a']),
@@ -390,7 +440,9 @@ describe('createAnalytics', () => {
       playerId,
       dragsWithoutMerge: 0,
       searches: 0,
+      partialSearches: 0,
       recentSearches: [],
+      recentMistakes: [],
     })
   })
 
@@ -449,5 +501,207 @@ describe('createAnalytics', () => {
     })
     loud.recordMerge(1, 1)
     expect(always).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('recordMistake', () => {
+  it('records the categories and words of a rejected merge', () => {
+    const state = makeTwoCategoryState()
+    const permit = bubbleFor(state, 'Permit')
+    const apple = bubbleFor(state, 'Apple')
+
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.5,
+    })
+
+    analytics.recordMistake(permit.id, apple.id)
+
+    expect(analytics.stats().recentMistakes).toEqual([
+      {
+        draggedCategory: 'Travel',
+        targetCategory: 'Food',
+        draggedWords: ['Permit'],
+        targetWords: ['Apple'],
+      },
+    ])
+  })
+
+  it('lists the newest mistake first', () => {
+    const state = makeTwoCategoryState()
+    const permit = bubbleFor(state, 'Permit')
+    const visa = bubbleFor(state, 'Visa')
+    const apple = bubbleFor(state, 'Apple')
+    const bread = bubbleFor(state, 'Bread')
+
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.5,
+    })
+
+    analytics.recordMistake(permit.id, apple.id)
+    analytics.recordMistake(visa.id, bread.id)
+
+    expect(
+      analytics.stats().recentMistakes.map((pair) => pair.draggedWords),
+    ).toEqual([['Visa'], ['Permit']])
+  })
+
+  it('keeps only the ten most recent mistakes', () => {
+    const state = makeTwoCategoryState()
+    const permit = bubbleFor(state, 'Permit')
+    const apple = bubbleFor(state, 'Apple')
+
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.5,
+    })
+
+    for (let i = 0; i < RECENT_MISTAKE_LIMIT + 2; i += 1) {
+      analytics.recordMistake(permit.id, apple.id)
+    }
+
+    expect(analytics.stats().recentMistakes).toHaveLength(RECENT_MISTAKE_LIMIT)
+  })
+
+  it('persists mistakes until the next ping', () => {
+    const storage = new MemoryStorage()
+    const state = makeTwoCategoryState()
+    const permit = bubbleFor(state, 'Permit')
+    const apple = bubbleFor(state, 'Apple')
+
+    const analytics = createAnalytics({
+      state,
+      storage,
+      playerStorage: storage,
+      random: () => 0.5,
+    })
+
+    analytics.recordMistake(permit.id, apple.id)
+
+    const reloaded = loadAnalyticsStats(analytics.stats().playerId, storage)
+    expect(reloaded.recentMistakes).toEqual(analytics.stats().recentMistakes)
+  })
+
+  it('reports the mistakes in the next ping and then clears them', () => {
+    const state = makeTwoCategoryState()
+    const permit = bubbleFor(state, 'Permit')
+    const apple = bubbleFor(state, 'Apple')
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null))
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.1,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      endpoint: 'https://example.test/20x20-stats',
+    })
+
+    analytics.recordMistake(permit.id, apple.id)
+    analytics.recordMerge(1, 1)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.recentMistakes).toHaveLength(1)
+    expect(analytics.stats().recentMistakes).toEqual([])
+  })
+
+  it('keeps the mistakes when a merge does not ping', () => {
+    const state = makeTwoCategoryState()
+    const permit = bubbleFor(state, 'Permit')
+    const apple = bubbleFor(state, 'Apple')
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null))
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.9,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+
+    analytics.recordMistake(permit.id, apple.id)
+    analytics.recordMerge(1, 1)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(analytics.stats().recentMistakes).toHaveLength(1)
+  })
+})
+
+describe('createAnalytics (outdated detection)', () => {
+  const flush = (): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, 0))
+
+  function makeAnalytics(
+    fetchImpl: typeof fetch,
+    onOutdated: () => void,
+  ) {
+    return createAnalytics({
+      state: makeState(['a']),
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.1,
+      fetchImpl,
+      endpoint: 'https://example.test/20x20-stats',
+      onOutdated,
+    })
+  }
+
+  it('prompts once after several rejected pings in a row', async () => {
+    const onOutdated = vi.fn()
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 400 }))
+    const analytics = makeAnalytics(
+      fetchMock as unknown as typeof fetch,
+      onOutdated,
+    )
+
+    for (let i = 0; i < OUTDATED_PING_THRESHOLD + 3; i += 1) {
+      analytics.recordMerge(1, 1)
+    }
+    await flush()
+
+    expect(onOutdated).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not prompt when a success breaks the streak', async () => {
+    const onOutdated = vi.fn()
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 400 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 400 }))
+      .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    const analytics = makeAnalytics(
+      fetchMock as unknown as typeof fetch,
+      onOutdated,
+    )
+
+    for (let i = 0; i < 4; i += 1) analytics.recordMerge(1, 1)
+    await flush()
+
+    expect(onOutdated).not.toHaveBeenCalled()
+  })
+
+  it('does not prompt for non-400 failures', async () => {
+    const onOutdated = vi.fn()
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 500 }))
+    const analytics = makeAnalytics(
+      fetchMock as unknown as typeof fetch,
+      onOutdated,
+    )
+
+    for (let i = 0; i < OUTDATED_PING_THRESHOLD + 3; i += 1) {
+      analytics.recordMerge(1, 1)
+    }
+    await flush()
+
+    expect(onOutdated).not.toHaveBeenCalled()
   })
 })

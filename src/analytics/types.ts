@@ -23,6 +23,11 @@ export interface AnalyticsStats {
   dragsWithoutMerge: number
   /** Committed searches (Enter or a history chip). */
   searches: number
+  /**
+   * Debounced queries typed in the search box, whether or not they were later
+   * committed. Counts a pause in typing, not every keystroke.
+   */
+  partialSearches: number
   /** The three most recent committed searches, newest first. */
   recentSearches: string[]
   /**
@@ -38,6 +43,8 @@ export interface AnalyticsPayload {
   mistakes: number
   dragsWithoutMerge: number
   searches: number
+  /** Debounced queries typed in the search box, whether or not committed. */
+  partialSearches: number
   recentSearches: string[]
   /** Rejected merges since the last ping, newest first and capped. */
   recentMistakes: MistakePair[]

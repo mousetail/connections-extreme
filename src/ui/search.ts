@@ -34,7 +34,15 @@ export interface SearchOptions {
    * saved (zero or too many matches).
    */
   onSearch?: (query: string) => void
+  /**
+   * Called after the player pauses while typing a non-empty query, whether or
+   * not they go on to commit it. Debounced so a burst of keystrokes counts once.
+   */
+  onPartialSearch?: () => void
 }
+
+/** How long the search box must be idle before a partial search is recorded. */
+const PARTIAL_SEARCH_DEBOUNCE_MS = 500
 
 export interface Search {
   /** The search controls, meant to be placed in the HUD bar. */
@@ -67,7 +75,7 @@ interface ArrowButton {
  * dropdown.
  */
 export function createSearch(options: SearchOptions): Search {
-  const { state, camera, pointer, onSearch } = options
+  const { state, camera, pointer, onSearch, onPartialSearch } = options
 
   const element = document.createElement('div')
   element.className = 'search'
@@ -400,7 +408,22 @@ export function createSearch(options: SearchOptions): Search {
     setArrows(spread)
   }
 
-  inputElement.addEventListener('input', refreshMatches)
+  let partialTimer: number | null = null
+
+  const schedulePartialSearch = (): void => {
+    if (partialTimer !== null) clearTimeout(partialTimer)
+    partialTimer = window.setTimeout(() => {
+      partialTimer = null
+      if (inputElement.value.trim() !== '') onPartialSearch?.()
+    }, PARTIAL_SEARCH_DEBOUNCE_MS)
+  }
+
+  const handleInput = (): void => {
+    refreshMatches()
+    schedulePartialSearch()
+  }
+
+  inputElement.addEventListener('input', handleInput)
 
   document.addEventListener('keydown', (event) => {
     const action = searchShortcut(event)
@@ -432,7 +455,7 @@ export function createSearch(options: SearchOptions): Search {
 
     focusSearch()
     inputElement.setRangeText(action.text, 0, inputElement.value.length, 'end')
-    refreshMatches()
+    handleInput()
   })
 
   inputElement.addEventListener('keydown', (event) => {

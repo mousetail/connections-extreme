@@ -10,8 +10,11 @@ function ping(overrides: Partial<Ping> & { playerId: string }): Ping {
     mistakes: 0,
     dragsWithoutMerge: 0,
     searches: 0,
+    partialSearches: 0,
     recentSearches: [],
+    recentMistakes: [],
     merges: [],
+    reportsMistakes: true,
     receivedAt: '2026-01-01T00:00:00Z',
     ...overrides,
   }
@@ -79,6 +82,7 @@ describe('analyze', () => {
       mistakes: 1,
       dragsWithoutMerge: 2,
       searches: 1,
+      partialSearches: 4,
       recentSearches: ['a1'],
       merges: [
         ['a1', 'a2'],
@@ -90,6 +94,7 @@ describe('analyze', () => {
       mistakes: 2,
       dragsWithoutMerge: 3,
       searches: 2,
+      partialSearches: 5,
       recentSearches: ['a1', 'b1'],
       merges: [['a1', 'a2', 'a3']],
     }),
@@ -104,7 +109,9 @@ describe('analyze', () => {
     expect(analysis.overview.avgMistakes).toBe(1)
     expect(analysis.overview.avgDrags).toBe(1.5)
     expect(analysis.overview.avgSearches).toBe(1)
+    expect(analysis.overview.avgPartialSearches).toBe(2.5)
     expect(analysis.overview.avgMergesPerPing).toBe(1)
+    expect(analysis.overview.avgMergesPerPlayer).toBe(0.5)
     expect(analysis.overview.totalMerges).toBe(3)
     expect(analysis.overview.totalMergedWords).toBe(8)
     expect(analysis.overview.avgPingsPerPlayer).toBe(1.5)
@@ -114,34 +121,40 @@ describe('analyze', () => {
     expect(analysis.categories.map((category) => category.id).sort()).toEqual(['a', 'b'])
   })
 
-  it('computes category completion and merge rates', () => {
+  it('computes category completion and merge rates per player', () => {
+    // Only p1's latest board counts, and it holds the completed a-group.
     const alpha = analysis.categories.find((category) => category.id === 'a')
     expect(alpha?.totalItems).toBe(3)
+    expect(alpha?.players).toBe(1)
+    expect(alpha?.mergedPlayers).toBe(1)
     expect(alpha?.completions).toBe(1)
-    expect(alpha?.completionRate).toBeCloseTo(1 / 3)
-    expect(alpha?.almostCompletions).toBe(2)
-    expect(alpha?.almostRate).toBeCloseTo(2 / 3)
-    expect(alpha?.mergeRate).toBeCloseTo(2 / 3)
-    expect(alpha?.avgLargestGroup).toBeCloseTo(5 / 3)
+    expect(alpha?.completionRate).toBe(1)
+    expect(alpha?.almostCompletions).toBe(1)
+    expect(alpha?.almostRate).toBe(1)
+    expect(alpha?.mergeRate).toBe(1)
+    expect(alpha?.avgLargestGroup).toBe(3)
     expect(alpha?.maxLargestGroup).toBe(3)
 
+    // p2 never engaged with beta, so it is not counted at all.
     const beta = analysis.categories.find((category) => category.id === 'b')
-    expect(beta?.completions).toBe(1)
-    expect(beta?.almostCompletions).toBe(1)
-    expect(beta?.mergeRate).toBeCloseTo(1 / 3)
+    expect(beta?.players).toBe(0)
+    expect(beta?.completions).toBe(0)
+    expect(beta?.almostCompletions).toBe(0)
+    expect(beta?.mergeRate).toBe(0)
   })
 
   it('computes word group sizes with unmerged words counting as size 1', () => {
     const a1 = analysis.words.find((word) => word.text === 'a1')
-    expect(a1?.mergeCount).toBe(2)
-    expect(a1?.mergeRate).toBeCloseTo(2 / 3)
-    expect(a1?.avgGroupSize).toBeCloseTo(2)
-    expect(a1?.avgGroupSizeWhenMerged).toBeCloseTo(2.5)
+    expect(a1?.players).toBe(1)
+    expect(a1?.mergeCount).toBe(1)
+    expect(a1?.mergeRate).toBe(1)
+    expect(a1?.avgGroupSize).toBe(3)
+    expect(a1?.avgGroupSizeWhenMerged).toBe(3)
     expect(a1?.maxGroupSize).toBe(3)
 
     const a3 = analysis.words.find((word) => word.text === 'a3')
     expect(a3?.mergeCount).toBe(1)
-    expect(a3?.avgGroupSize).toBeCloseTo(5 / 3)
+    expect(a3?.avgGroupSize).toBe(3)
   })
 
   it('ranks the most common independent merges', () => {
@@ -166,7 +179,14 @@ describe('analyze', () => {
 
   it('records the highest counter per player', () => {
     const p1 = analysis.players.find((player) => player.playerId === 'p1')
-    expect(p1).toEqual({ playerId: 'p1', pings: 2, mistakes: 2, drags: 3, searches: 2 })
+    expect(p1).toEqual({
+      playerId: 'p1',
+      pings: 2,
+      mistakes: 2,
+      drags: 3,
+      searches: 2,
+      partialSearches: 5,
+    })
   })
 
   it('groups pings by client build', () => {
@@ -235,6 +255,173 @@ describe('analyze (per-player pair counting)', () => {
     ]
     const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
     expect(analysis.pairs.independentMerges).toEqual([{ a: 'b1', b: 'b2', players: 1 }])
+  })
+})
+
+describe('analyze (per-player board stats)', () => {
+  it('counts a category once per player, using the latest board', () => {
+    const pings: Ping[] = [
+      ping({ playerId: 'p1', receivedAt: '2026-01-01T00:00:00Z', merges: [['a1', 'a2']] }),
+      ping({ playerId: 'p1', receivedAt: '2026-01-02T00:00:00Z', merges: [['a1', 'a2', 'a3']] }),
+      ping({ playerId: 'p2', receivedAt: '2026-01-01T00:00:00Z', merges: [['a1', 'a2']] }),
+    ]
+    const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
+    const alpha = analysis.categories.find((category) => category.id === 'a')
+    expect(alpha?.players).toBe(2)
+    expect(alpha?.mergedPlayers).toBe(2)
+    // Only p1's latest board is complete; p2 is one word short.
+    expect(alpha?.completions).toBe(1)
+    expect(alpha?.completionRate).toBe(0.5)
+    expect(alpha?.almostCompletions).toBe(2)
+  })
+
+  it('does not count a category a player never engaged with', () => {
+    const pings: Ping[] = [
+      ping({ playerId: 'p1', merges: [['a1', 'a2']] }),
+      ping({ playerId: 'p2', merges: [] }),
+    ]
+    const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
+    expect(analysis.categories.find((category) => category.id === 'a')?.players).toBe(1)
+    expect(analysis.categories.find((category) => category.id === 'b')?.players).toBe(0)
+  })
+})
+
+describe('analyze (mistake attribution)', () => {
+  it('attributes a rejected merge to both categories and their words', () => {
+    const pings: Ping[] = [
+      ping({
+        playerId: 'p1',
+        reportsMistakes: true,
+        merges: [['a1', 'a2']],
+        recentMistakes: [
+          {
+            draggedCategory: 'Alpha',
+            targetCategory: 'Beta',
+            draggedWords: ['a1'],
+            targetWords: ['b1'],
+          },
+        ],
+      }),
+    ]
+    const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
+
+    const alpha = analysis.categories.find((category) => category.id === 'a')
+    expect(alpha?.mistakePlayers).toBe(1)
+    expect(alpha?.mistakeRate).toBe(1)
+
+    // Beta was never merged, but the mistake still counts as engagement.
+    const beta = analysis.categories.find((category) => category.id === 'b')
+    expect(beta?.players).toBe(1)
+    expect(beta?.mergedPlayers).toBe(0)
+    expect(beta?.mistakePlayers).toBe(1)
+    expect(beta?.mistakeRate).toBe(1)
+
+    expect(analysis.words.find((word) => word.text === 'a1')?.mistakePlayers).toBe(1)
+    expect(analysis.words.find((word) => word.text === 'b1')?.mistakePlayers).toBe(1)
+    expect(analysis.words.find((word) => word.text === 'b1')?.players).toBe(1)
+  })
+
+  it('only counts mistake-reporting players in the denominator', () => {
+    const pings: Ping[] = [
+      ping({
+        playerId: 'p1',
+        reportsMistakes: true,
+        merges: [['a1', 'a2']],
+        recentMistakes: [
+          {
+            draggedCategory: 'Alpha',
+            targetCategory: 'Beta',
+            draggedWords: ['a1'],
+            targetWords: ['b1'],
+          },
+        ],
+      }),
+      ping({ playerId: 'p2', reportsMistakes: false, merges: [['a1', 'a2']] }),
+    ]
+    const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
+    const alpha = analysis.categories.find((category) => category.id === 'a')
+    expect(alpha?.players).toBe(2)
+    expect(alpha?.mistakePlayers).toBe(1)
+    // p2 cannot report mistakes, so it is not in the denominator.
+    expect(alpha?.mistakeRate).toBe(1)
+  })
+})
+
+describe('analyze (left-out word)', () => {
+  const big: CategoryConfig[] = [
+    { id: 'big', name: 'Big', enabled: true, items: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7'] },
+  ]
+
+  it('marks the single missing word when a player is one short', () => {
+    const analysis = analyze({
+      pings: [ping({ playerId: 'p1', merges: [['w1', 'w2', 'w3', 'w4', 'w5', 'w6']] })],
+      categories: big,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const w7 = analysis.words.find((word) => word.text === 'w7')
+    const w1 = analysis.words.find((word) => word.text === 'w1')
+    expect(w7?.leftOutCount).toBe(1)
+    expect(w7?.leftOutRate).toBe(1)
+    expect(w1?.leftOutCount).toBe(0)
+  })
+
+  it('does not mark a left-out word when the category is complete', () => {
+    const analysis = analyze({
+      pings: [ping({ playerId: 'p1', merges: [['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7']] })],
+      categories: big,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    expect(analysis.words.every((word) => word.leftOutCount === 0)).toBe(true)
+  })
+})
+
+describe('analyze (mistakes)', () => {
+  it('aggregates confused category pairs per player, ignoring direction', () => {
+    const pings: Ping[] = [
+      ping({
+        playerId: 'p1',
+        recentMistakes: [
+          {
+            draggedCategory: 'Travel',
+            targetCategory: 'Food',
+            draggedWords: ['Permit'],
+            targetWords: ['Apple'],
+          },
+        ],
+      }),
+      ping({
+        playerId: 'p1',
+        recentMistakes: [
+          {
+            draggedCategory: 'Food',
+            targetCategory: 'Travel',
+            draggedWords: ['Bread'],
+            targetWords: ['Visa'],
+          },
+        ],
+      }),
+      ping({
+        playerId: 'p2',
+        recentMistakes: [
+          {
+            draggedCategory: 'Travel',
+            targetCategory: 'Food',
+            draggedWords: ['Permit'],
+            targetWords: ['Apple'],
+          },
+        ],
+      }),
+    ]
+
+    const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
+    expect(analysis.mistakes).toEqual([
+      { a: 'Food', b: 'Travel', players: 2, occurrences: 3 },
+    ])
+  })
+
+  it('reports no mistakes for an empty ping list', () => {
+    const analysis = analyze({ pings: [], categories, generatedAt: '2026-02-01T00:00:00Z' })
+    expect(analysis.mistakes).toEqual([])
   })
 })
 
@@ -334,6 +521,21 @@ describe('fetchAllPings', () => {
     expect(pings[0].merges).toEqual([['a', 'b'], ['c']])
   })
 
+  it('marks pings that report the recentMistakes field', async () => {
+    const fetchImpl = (async () =>
+      jsonResponse({
+        pings: [
+          { playerId: 'old', merges: [] },
+          { playerId: 'new', merges: [], recentMistakes: [] },
+        ],
+        has_more: false,
+      })) as typeof fetch
+
+    const pings = await fetchAllPings({ token: 't', fetchImpl })
+    expect(pings.find((p) => p.playerId === 'old')?.reportsMistakes).toBe(false)
+    expect(pings.find((p) => p.playerId === 'new')?.reportsMistakes).toBe(true)
+  })
+
   it('preserves the reported git commit', async () => {
     const fetchImpl = (async () =>
       jsonResponse({
@@ -385,6 +587,56 @@ describe('renderDashboard', () => {
 
   it('renders the config versions section', () => {
     expect(html).toContain('Config versions')
+  })
+
+  it('renders the mistakes section', () => {
+    const withMistakes = analyze({
+      pings: [
+        ping({
+          playerId: 'p1',
+          recentMistakes: [
+            {
+              draggedCategory: 'Alpha',
+              targetCategory: 'Beta',
+              draggedWords: ['a1'],
+              targetWords: ['b1'],
+            },
+          ],
+        }),
+      ],
+      categories,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const output = renderDashboard(withMistakes)
+    expect(output).toContain('Mistakes')
+    expect(output).toContain('Category A')
+  })
+
+  it('renders the mistake and left-out word sections', () => {
+    const withMistakes = analyze({
+      pings: [
+        ping({
+          playerId: 'p1',
+          reportsMistakes: true,
+          merges: [['a1', 'a2']],
+          recentMistakes: [
+            {
+              draggedCategory: 'Alpha',
+              targetCategory: 'Beta',
+              draggedWords: ['a1'],
+              targetWords: ['b1'],
+            },
+          ],
+        }),
+      ],
+      categories,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const output = renderDashboard(withMistakes)
+    expect(output).toContain('Most confused categories')
+    expect(output).toContain('Most confusing words')
+    // Alpha is one word short, so a3 is the left-out word.
+    expect(output).toContain('Last word left')
   })
 
   it('escapes HTML in user content', () => {

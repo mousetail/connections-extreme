@@ -1,6 +1,6 @@
-# 20 by 20
+# Connections Extreme
 
-20 by 20 is a game where the goal is to combine the 400 items into 20 categories of 20 items.
+Connections Extreme is a game where the goal is to combine the 400 items into 20 categories of 20 items.
 
 Each word starts in it's own bubble. The bubbles have a bit of physics, repelling each other if they get too close but also having some attraction so as words are merged they natually compress to maintain density as words are moved around and merged.
 
@@ -19,7 +19,7 @@ If all 20 cateogires are filled, you
 I wrote some categories in [categories](./categories.md). There are currently more than 20 categories, and not all of them are complete. There should be a YAML config file that not only incudes the categories and items in them, but also allows you to enable or disable different categories.
 
 There should also be validation. It should validate the following things:
-- Exactly 20 categories enable
+- At least 20 categories enabled
 - Each enabled category has exactly 20 items
 - No overlap between items in the enabled categories
 

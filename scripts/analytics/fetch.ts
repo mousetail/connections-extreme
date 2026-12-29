@@ -65,8 +65,10 @@ function parsePing(value: unknown): Ping | null {
     ? record.merges.filter(isMergeGroup)
     : []
 
-  const recentMistakes = Array.isArray(record.recentMistakes)
-    ? record.recentMistakes
+  const rawMistakes = record.recentMistakes
+  const reportsMistakes = Array.isArray(rawMistakes)
+  const recentMistakes = Array.isArray(rawMistakes)
+    ? rawMistakes
         .map(parseMistakePair)
         .filter((pair): pair is MistakePair => pair !== null)
     : []
@@ -76,9 +78,11 @@ function parsePing(value: unknown): Ping | null {
     mistakes: toNumber(record.mistakes),
     dragsWithoutMerge: toNumber(record.dragsWithoutMerge),
     searches: toNumber(record.searches),
+    partialSearches: toNumber(record.partialSearches),
     recentSearches,
     recentMistakes,
     merges,
+    reportsMistakes,
     receivedAt: typeof record.receivedAt === 'string' ? record.receivedAt : '',
     gitCommit: typeof record.gitCommit === 'string' ? record.gitCommit : undefined,
   }

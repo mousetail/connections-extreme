@@ -99,6 +99,15 @@ function addPair(
   }
 }
 
+function addToSet<K, V>(map: Map<K, Set<V>>, key: K, value: V): void {
+  const set = map.get(key)
+  if (set === undefined) {
+    map.set(key, new Set([value]))
+  } else {
+    set.add(value)
+  }
+}
+
 function toNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
@@ -149,19 +158,28 @@ function isLaterPing(candidate: Ping, current: Ping): boolean {
 }
 
 interface WordAccum {
+  /** Engaged players: merged a word of the category, or confused this word. */
+  players: number
   mergeCount: number
   sumSize: number
   maxSize: number
   mergedSumSize: number
   mergedCount: number
+  mistakePlayers: number
+  mistakeDenominator: number
+  leftOutCount: number
 }
 
 interface CategoryAccum {
+  /** Engaged players: merged a word of the category, or confused it. */
+  players: number
+  mergedPlayers: number
   completions: number
   almostCompletions: number
-  mergePings: number
   sumLargest: number
   maxLargest: number
+  mistakePlayers: number
+  mistakeDenominator: number
 }
 
 export interface AnalyzeOptions {
@@ -173,10 +191,17 @@ export interface AnalyzeOptions {
 /**
  * Turn a list of raw pings into the aggregate statistics the dashboard shows.
  *
- * Every ping is a snapshot of a board, so the analysis treats each ping as one
- * observation: a word is "merged" in a ping when it appears inside a group of
- * 2+, and a category is "complete" in a ping when all of its words sit in a
- * single group.
+ * Board statistics (categories and words) are **per player**, using each
+ * player's latest board. A player who pings many times would otherwise
+ * dominate every average, and a player who gives up early would drag down
+ * categories they never touched. To avoid the latter, a category is only
+ * counted for a player who engaged with it (merged one of its words or made a
+ * rejected merge involving it), and a word is only counted for a player who
+ * merged a word of its category or confused that specific word.
+ *
+ * Mistake statistics come from the `recentMistakes` window newer clients send.
+ * Because older pings omit the field, mistake rates are computed only over
+ * players whose client reports mistakes.
  */
 export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Analysis {
   const enabled = categories.filter((category) => category.enabled)
@@ -185,9 +210,11 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
   const wordToCategory = new Map<string, string>()
   const wordDisplay = new Map<string, string>()
   const categoryItems = new Map<string, string[]>()
+  const categoryNameToId = new Map<string, string>()
 
   for (const category of enabled) {
     categoryItems.set(category.id, category.items)
+    categoryNameToId.set(normalizeWord(category.name), category.id)
     for (const item of category.items) {
       const key = normalizeWord(item)
       wordToCategory.set(key, category.id)
@@ -198,22 +225,29 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
   const wordAccum = new Map<string, WordAccum>()
   for (const key of wordToCategory.keys()) {
     wordAccum.set(key, {
+      players: 0,
       mergeCount: 0,
       sumSize: 0,
       maxSize: 0,
       mergedSumSize: 0,
       mergedCount: 0,
+      mistakePlayers: 0,
+      mistakeDenominator: 0,
+      leftOutCount: 0,
     })
   }
 
   const categoryAccum = new Map<string, CategoryAccum>()
   for (const category of enabled) {
     categoryAccum.set(category.id, {
+      players: 0,
+      mergedPlayers: 0,
       completions: 0,
       almostCompletions: 0,
-      mergePings: 0,
       sumLargest: 0,
       maxLargest: 0,
+      mistakePlayers: 0,
+      mistakeDenominator: 0,
     })
   }
 
@@ -234,11 +268,17 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     { pings: number; players: Set<string>; dates: string[] }
   >()
 
+  // Per-player mistake attribution, accumulated across all of a player's pings
+  // (each ping reports only the mistakes since the previous one).
+  const mistakeReporters = new Set<string>()
+  const playerMistakeCategories = new Map<string, Set<string>>()
+  const playerMistakeWords = new Map<string, Set<string>>()
+
   let totalMerges = 0
   let totalMergedWords = 0
 
-  // Pair counts are per player, not per ping: a player who pings many times
-  // would otherwise dominate every pair they have ever made. Each player
+  // Board statistics are per player, not per ping: a player who pings many
+  // times would otherwise dominate every category and word. Each player
   // contributes only their latest board.
   const latestPingByPlayer = new Map<string, Ping>()
   for (const ping of pings) {
@@ -250,67 +290,10 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
 
   for (const ping of pings) {
     const groups = Array.isArray(ping.merges) ? ping.merges : []
-
-    const groupSizes = new Map<string, number>()
     for (const group of groups) {
       const leaves = collectLeaves(group)
       totalMerges += 1
       totalMergedWords += leaves.length
-      const size = leaves.length
-      for (const leaf of leaves) {
-        const key = normalizeWord(leaf)
-        if (size > (groupSizes.get(key) ?? 0)) groupSizes.set(key, size)
-      }
-    }
-
-    for (const [key, accum] of wordAccum) {
-      const size = groupSizes.get(key) ?? 1
-      accum.sumSize += size
-      if (size > accum.maxSize) accum.maxSize = size
-      if (size >= 2) {
-        accum.mergeCount += 1
-        accum.mergedSumSize += size
-        accum.mergedCount += 1
-      }
-    }
-
-    const largestByCategory = new Map<string, number>()
-    const fullOverlapByCategory = new Map<string, number>()
-    for (const group of groups) {
-      const leaves = collectLeaves(group)
-      const size = leaves.length
-      const counts = new Map<string, number>()
-      for (const leaf of leaves) {
-        const categoryId = wordToCategory.get(normalizeWord(leaf))
-        if (categoryId !== undefined) {
-          counts.set(categoryId, (counts.get(categoryId) ?? 0) + 1)
-        }
-      }
-      for (const [categoryId, count] of counts) {
-        if (count > (largestByCategory.get(categoryId) ?? 0)) {
-          largestByCategory.set(categoryId, count)
-        }
-        const total = categoryItems.get(categoryId)?.length ?? 0
-        if (size >= total && count > (fullOverlapByCategory.get(categoryId) ?? 0)) {
-          fullOverlapByCategory.set(categoryId, count)
-        }
-      }
-    }
-
-    for (const [categoryId, accum] of categoryAccum) {
-      const largest = largestByCategory.get(categoryId) ?? 0
-      accum.sumLargest += largest
-      if (largest > accum.maxLargest) accum.maxLargest = largest
-      if (largest >= 1) accum.mergePings += 1
-
-      const total = categoryItems.get(categoryId)?.length ?? 0
-      if (total === 0) continue
-
-      const slack = Math.floor(total * COMPLETION_TOLERANCE)
-      const fullOverlap = fullOverlapByCategory.get(categoryId) ?? 0
-      const completed = fullOverlap >= total - slack
-      if (completed) accum.completions += 1
-      if (completed || largest >= total - 1) accum.almostCompletions += 1
     }
 
     const player = playerAccum.get(ping.playerId) ?? {
@@ -319,11 +302,16 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       mistakes: 0,
       drags: 0,
       searches: 0,
+      partialSearches: 0,
     }
     player.pings += 1
     player.mistakes = Math.max(player.mistakes, toNumber(ping.mistakes))
     player.drags = Math.max(player.drags, toNumber(ping.dragsWithoutMerge))
     player.searches = Math.max(player.searches, toNumber(ping.searches))
+    player.partialSearches = Math.max(
+      player.partialSearches,
+      toNumber(ping.partialSearches),
+    )
     playerAccum.set(ping.playerId, player)
 
     const terms = playerTerms.get(ping.playerId) ?? new Set<string>()
@@ -338,6 +326,8 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       searchOccurrences.set(key, (searchOccurrences.get(key) ?? 0) + 1)
     }
     playerTerms.set(ping.playerId, terms)
+
+    if (ping.reportsMistakes) mistakeReporters.add(ping.playerId)
 
     const recentMistakes = Array.isArray(ping.recentMistakes)
       ? ping.recentMistakes
@@ -357,6 +347,21 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       entry.players.add(ping.playerId)
       entry.occurrences += 1
       mistakeAccum.set(key, entry)
+
+      const draggedId = categoryNameToId.get(normalizeWord(mistake.draggedCategory))
+      const targetId = categoryNameToId.get(normalizeWord(mistake.targetCategory))
+      if (draggedId !== undefined) {
+        addToSet(playerMistakeCategories, ping.playerId, draggedId)
+      }
+      if (targetId !== undefined) {
+        addToSet(playerMistakeCategories, ping.playerId, targetId)
+      }
+      for (const word of [...mistake.draggedWords, ...mistake.targetWords]) {
+        const wordKey = normalizeWord(word)
+        if (wordToCategory.has(wordKey)) {
+          addToSet(playerMistakeWords, ping.playerId, wordKey)
+        }
+      }
     }
 
     const commit = ping.gitCommit ?? 'unknown'
@@ -369,6 +374,136 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     version.players.add(ping.playerId)
     if (ping.receivedAt !== '') version.dates.push(ping.receivedAt)
     versionAccum.set(commit, version)
+  }
+
+  let latestGroupTotal = 0
+  for (const ping of latestPingByPlayer.values()) {
+    const playerId = ping.playerId
+    const groups = Array.isArray(ping.merges) ? ping.merges : []
+    latestGroupTotal += groups.length
+
+    const reports = mistakeReporters.has(playerId)
+    const mistakeCategories = playerMistakeCategories.get(playerId) ?? new Set<string>()
+    const mistakeWords = playerMistakeWords.get(playerId) ?? new Set<string>()
+
+    const groupSizes = new Map<string, number>()
+    const mergedCategories = new Set<string>()
+    const largestByCategory = new Map<string, number>()
+    const largestLeavesByCategory = new Map<string, Set<string>>()
+    const fullOverlapByCategory = new Map<string, number>()
+
+    for (const group of groups) {
+      const leaves = collectLeaves(group)
+      const size = leaves.length
+
+      for (const leaf of leaves) {
+        const key = normalizeWord(leaf)
+        if (size > (groupSizes.get(key) ?? 0)) groupSizes.set(key, size)
+      }
+
+      const counts = new Map<string, number>()
+      for (const leaf of leaves) {
+        const categoryId = wordToCategory.get(normalizeWord(leaf))
+        if (categoryId !== undefined) {
+          counts.set(categoryId, (counts.get(categoryId) ?? 0) + 1)
+        }
+      }
+
+      for (const [categoryId, count] of counts) {
+        if (count > (largestByCategory.get(categoryId) ?? 0)) {
+          largestByCategory.set(categoryId, count)
+          const leavesOfCategory = new Set<string>()
+          for (const leaf of leaves) {
+            const key = normalizeWord(leaf)
+            if (wordToCategory.get(key) === categoryId) leavesOfCategory.add(key)
+          }
+          largestLeavesByCategory.set(categoryId, leavesOfCategory)
+        }
+        const total = categoryItems.get(categoryId)?.length ?? 0
+        if (size >= total && count > (fullOverlapByCategory.get(categoryId) ?? 0)) {
+          fullOverlapByCategory.set(categoryId, count)
+        }
+      }
+
+      if (size >= 2) {
+        for (const leaf of leaves) {
+          const categoryId = wordToCategory.get(normalizeWord(leaf))
+          if (categoryId !== undefined) mergedCategories.add(categoryId)
+        }
+      }
+    }
+
+    for (const category of enabled) {
+      const categoryId = category.id
+      const merged = mergedCategories.has(categoryId)
+      const confused = mistakeCategories.has(categoryId)
+      if (!merged && !confused) continue
+
+      const accum = categoryAccum.get(categoryId)
+      if (accum === undefined) continue
+
+      accum.players += 1
+      if (confused) accum.mistakePlayers += 1
+      if (reports) accum.mistakeDenominator += 1
+
+      if (!merged) continue
+
+      accum.mergedPlayers += 1
+      const largest = largestByCategory.get(categoryId) ?? 0
+      accum.sumLargest += largest
+      if (largest > accum.maxLargest) accum.maxLargest = largest
+
+      const total = category.items.length
+      if (total === 0) continue
+
+      const slack = Math.floor(total * COMPLETION_TOLERANCE)
+      const fullOverlap = fullOverlapByCategory.get(categoryId) ?? 0
+      const completed = fullOverlap >= total - slack
+      if (completed) accum.completions += 1
+      if (completed || largest >= total - 1) accum.almostCompletions += 1
+
+      // The single missing word when the player is one short of the category.
+      if (largest === total - 1) {
+        const leaves = largestLeavesByCategory.get(categoryId)
+        if (leaves !== undefined) {
+          const missing = category.items
+            .map((item) => normalizeWord(item))
+            .filter((key) => !leaves.has(key))
+          if (missing.length === 1) {
+            const missingKey = missing[0]
+            // Only a word the player left unmerged counts as "left out"; a
+            // word merged into a different group is not the last one unsolved.
+            if ((groupSizes.get(missingKey) ?? 1) < 2) {
+              const word = wordAccum.get(missingKey)
+              if (word !== undefined) word.leftOutCount += 1
+            }
+          }
+        }
+      }
+    }
+
+    for (const [key, accum] of wordAccum) {
+      const categoryId = wordToCategory.get(key)
+      if (categoryId === undefined) continue
+      const merged = mergedCategories.has(categoryId)
+      const confused = mistakeWords.has(key)
+      if (!merged && !confused) continue
+
+      accum.players += 1
+      if (confused) accum.mistakePlayers += 1
+      if (reports) accum.mistakeDenominator += 1
+
+      if (!merged) continue
+
+      const size = groupSizes.get(key) ?? 1
+      accum.sumSize += size
+      if (size > accum.maxSize) accum.maxSize = size
+      if (size >= 2) {
+        accum.mergeCount += 1
+        accum.mergedSumSize += size
+        accum.mergedCount += 1
+      }
+    }
   }
 
   // Count pairs once per player, using each player's latest board.
@@ -400,7 +535,10 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     avgMistakes: mean(players.map((player) => player.mistakes)),
     avgDrags: mean(players.map((player) => player.drags)),
     avgSearches: mean(players.map((player) => player.searches)),
+    avgPartialSearches: mean(players.map((player) => player.partialSearches)),
     avgMergesPerPing: totalPings > 0 ? totalMerges / totalPings : 0,
+    avgMergesPerPlayer:
+      latestPingByPlayer.size > 0 ? latestGroupTotal / latestPingByPlayer.size : 0,
     avgPingsPerPlayer: playerAccum.size > 0 ? totalPings / playerAccum.size : 0,
     totalMerges,
     totalMergedWords,
@@ -408,21 +546,30 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
 
   const categoryStats: CategoryStat[] = enabled.map((category) => {
     const accum = categoryAccum.get(category.id)
+    const engagedPlayers = accum?.players ?? 0
+    const mergedPlayers = accum?.mergedPlayers ?? 0
     const completions = accum?.completions ?? 0
     const almostCompletions = accum?.almostCompletions ?? 0
-    const mergePings = accum?.mergePings ?? 0
     const sumLargest = accum?.sumLargest ?? 0
+    const mistakePlayers = accum?.mistakePlayers ?? 0
+    const mistakeDenominator = accum?.mistakeDenominator ?? 0
     return {
       id: category.id,
       name: category.name,
       totalItems: category.items.length,
+      players: engagedPlayers,
+      mergedPlayers,
       completions,
-      completionRate: totalPings > 0 ? completions / totalPings : 0,
+      completionRate: mergedPlayers > 0 ? completions / mergedPlayers : 0,
       almostCompletions,
-      almostRate: totalPings > 0 ? almostCompletions / totalPings : 0,
-      mergeRate: totalPings > 0 ? mergePings / totalPings : 0,
-      avgLargestGroup: totalPings > 0 ? sumLargest / totalPings : 0,
+      almostRate: mergedPlayers > 0 ? almostCompletions / mergedPlayers : 0,
+      mergeRate: engagedPlayers > 0 ? mergedPlayers / engagedPlayers : 0,
+      avgLargestGroup: mergedPlayers > 0 ? sumLargest / mergedPlayers : 0,
       maxLargestGroup: accum?.maxLargest ?? 0,
+      mistakePlayers,
+      mistakeDenominator,
+      mistakeRate:
+        mistakeDenominator > 0 ? mistakePlayers / mistakeDenominator : 0,
     }
   })
   categoryStats.sort(
@@ -436,12 +583,21 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
   const wordStats: WordStat[] = [...wordAccum.entries()].map(([key, accum]) => ({
     text: wordDisplay.get(key) ?? key,
     categoryId: wordToCategory.get(key) ?? '',
+    players: accum.players,
     mergeCount: accum.mergeCount,
-    mergeRate: totalPings > 0 ? accum.mergeCount / totalPings : 0,
-    avgGroupSize: totalPings > 0 ? accum.sumSize / totalPings : 0,
+    mergeRate: accum.players > 0 ? accum.mergeCount / accum.players : 0,
+    avgGroupSize: accum.players > 0 ? accum.sumSize / accum.players : 0,
     avgGroupSizeWhenMerged:
       accum.mergedCount > 0 ? accum.mergedSumSize / accum.mergedCount : 0,
     maxGroupSize: accum.maxSize,
+    mistakePlayers: accum.mistakePlayers,
+    mistakeDenominator: accum.mistakeDenominator,
+    mistakeRate:
+      accum.mistakeDenominator > 0
+        ? accum.mistakePlayers / accum.mistakeDenominator
+        : 0,
+    leftOutCount: accum.leftOutCount,
+    leftOutRate: accum.players > 0 ? accum.leftOutCount / accum.players : 0,
   }))
   wordStats.sort(
     (a, b) =>

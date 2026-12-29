@@ -31,13 +31,6 @@ export const LOCAL_BASE_URL = 'http://localhost:8080'
  */
 export const PARTIAL_MERGE_PING_CHANCE = 0.25
 
-/**
- * Number of pings in a row that must be rejected with a 400 before the client
- * suggests reloading. A lone 400 can be a transient backend hiccup; several in a
- * row usually mean the backend now requires a field this build does not send.
- */
-export const OUTDATED_PING_THRESHOLD = 3
-
 export interface AnalyticsOptions {
   state: GameState
   /** Reset the per-game counters while keeping the player id. */
@@ -47,11 +40,6 @@ export interface AnalyticsOptions {
   random?: () => number
   fetchImpl?: typeof fetch
   endpoint?: string
-  /**
-   * Called once when several pings in a row are rejected with a 400, which
-   * usually means the backend now expects a field this build does not send.
-   */
-  onOutdated?: () => void
 }
 
 export interface Analytics {
@@ -162,7 +150,6 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     random = Math.random,
     fetchImpl = globalThis.fetch,
     endpoint = analyticsEndpoint(),
-    onOutdated,
   } = options
 
   const playerId = loadPlayerId(playerStorage, random)
@@ -171,23 +158,6 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     : loadAnalyticsStats(playerId, storage)
 
   const persist = (): void => saveAnalyticsStats(stats, storage)
-
-  // Consecutive 400s, to spot a backend that now rejects this build's payload.
-  let rejectedPings = 0
-  let reportedOutdated = false
-
-  const handleOutcome = (outcome: AnalyticsOutcome): void => {
-    if (outcome !== 'rejected') {
-      rejectedPings = 0
-      return
-    }
-
-    rejectedPings += 1
-    if (rejectedPings >= OUTDATED_PING_THRESHOLD && !reportedOutdated) {
-      reportedOutdated = true
-      onOutdated?.()
-    }
-  }
 
   const recordDragWithoutMerge = (): void => {
     stats = { ...stats, dragsWithoutMerge: stats.dragsWithoutMerge + 1 }
@@ -235,7 +205,7 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     // The mistakes just reported are cleared so the next ping starts fresh.
     stats = { ...stats, recentMistakes: [] }
     persist()
-    void submitAnalytics(payload, fetchImpl, endpoint).then(handleOutcome)
+    void submitAnalytics(payload, fetchImpl, endpoint)
   }
 
   const resetCounters = (): void => {

@@ -39,12 +39,16 @@ jobs:
         run: npm ci
       - name: Build
         run: npx vite build
+      - name: Write commit hash
+        run: echo "${{ github.sha }}" > dist/.commit-hash
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload dist folder
+          # Upload dist folder. v3 keeps hidden files, so the `.commit-hash`
+          # written above is deployed; a newer major would need
+          # `include-hidden-files: true`.
           path: './dist'
       - name: Deploy to GitHub Pages
         id: deployment

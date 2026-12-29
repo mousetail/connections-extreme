@@ -4,7 +4,6 @@ import {
   buildPayload,
   createAnalytics,
   LOCAL_BASE_URL,
-  OUTDATED_PING_THRESHOLD,
   PARTIAL_MERGE_PING_CHANCE,
   PRODUCTION_BASE_URL,
   shouldPing,
@@ -632,76 +631,5 @@ describe('recordMistake', () => {
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(analytics.stats().recentMistakes).toHaveLength(1)
-  })
-})
-
-describe('createAnalytics (outdated detection)', () => {
-  const flush = (): Promise<void> =>
-    new Promise((resolve) => setTimeout(resolve, 0))
-
-  function makeAnalytics(
-    fetchImpl: typeof fetch,
-    onOutdated: () => void,
-  ) {
-    return createAnalytics({
-      state: makeState(['a']),
-      storage: new MemoryStorage(),
-      playerStorage: new MemoryStorage(),
-      random: () => 0.1,
-      fetchImpl,
-      endpoint: 'https://example.test/20x20-stats',
-      onOutdated,
-    })
-  }
-
-  it('prompts once after several rejected pings in a row', async () => {
-    const onOutdated = vi.fn()
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 400 }))
-    const analytics = makeAnalytics(
-      fetchMock as unknown as typeof fetch,
-      onOutdated,
-    )
-
-    for (let i = 0; i < OUTDATED_PING_THRESHOLD + 3; i += 1) {
-      analytics.recordMerge(1, 1)
-    }
-    await flush()
-
-    expect(onOutdated).toHaveBeenCalledTimes(1)
-  })
-
-  it('does not prompt when a success breaks the streak', async () => {
-    const onOutdated = vi.fn()
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 400 }))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
-      .mockResolvedValueOnce(new Response(null, { status: 400 }))
-      .mockResolvedValueOnce(new Response(null, { status: 400 }))
-    const analytics = makeAnalytics(
-      fetchMock as unknown as typeof fetch,
-      onOutdated,
-    )
-
-    for (let i = 0; i < 4; i += 1) analytics.recordMerge(1, 1)
-    await flush()
-
-    expect(onOutdated).not.toHaveBeenCalled()
-  })
-
-  it('does not prompt for non-400 failures', async () => {
-    const onOutdated = vi.fn()
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 500 }))
-    const analytics = makeAnalytics(
-      fetchMock as unknown as typeof fetch,
-      onOutdated,
-    )
-
-    for (let i = 0; i < OUTDATED_PING_THRESHOLD + 3; i += 1) {
-      analytics.recordMerge(1, 1)
-    }
-    await flush()
-
-    expect(onOutdated).not.toHaveBeenCalled()
   })
 })

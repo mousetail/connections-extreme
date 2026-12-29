@@ -13,6 +13,8 @@ export interface Ping {
   mistakes: number
   dragsWithoutMerge: number
   searches: number
+  /** Debounced queries typed in the search box, whether or not committed. */
+  partialSearches: number
   recentSearches: string[]
   /**
    * Rejected merges the client had not reported yet when it sent this ping,
@@ -22,6 +24,13 @@ export interface Ping {
   recentMistakes: MistakePair[]
   /** Every group of 2+ words on the board when the ping was sent. */
   merges: MergeNode[][]
+  /**
+   * Whether the client reported the `recentMistakes` field at all. Newer
+   * clients always send it (even when empty); older pings omit it entirely.
+   * Used to keep mistake rates from being diluted by clients that cannot
+   * report mistakes.
+   */
+  reportsMistakes: boolean
   receivedAt: string
   /** Git commit the client was built from, when it reported one. */
   gitCommit?: string
@@ -38,8 +47,15 @@ export interface Overview {
   avgDrags: number
   /** Mean, across players, of their highest search count. */
   avgSearches: number
+  /** Mean, across players, of their highest partial-search count. */
+  avgPartialSearches: number
   /** Mean number of merged groups visible per ping. */
   avgMergesPerPing: number
+  /**
+   * Mean number of merged groups on each player's latest board. Unlike
+   * `avgMergesPerPing`, this is not inflated by players who ping often.
+   */
+  avgMergesPerPlayer: number
   avgPingsPerPlayer: number
   /** Total number of merged groups observed across all pings. */
   totalMerges: number
@@ -53,37 +69,79 @@ export interface CategoryStat {
   /** Number of items in the category (always 20 for a valid config). */
   totalItems: number
   /**
-   * Pings where the category was completed: either all of its current words sat
-   * in a single group, or a full group of `totalItems` words was overwhelmingly
-   * this category (so a solve survives words being renamed or replaced).
+   * Players who engaged with the category: merged at least one of its words, or
+   * made a rejected merge involving it. Players who gave up before touching the
+   * category are excluded, so they do not drag its rates down.
+   */
+  players: number
+  /** Players who merged at least one of the category's words. */
+  mergedPlayers: number
+  /**
+   * Players whose latest board completed the category: either all of its
+   * current words sat in a single group, or a full group of `totalItems` words
+   * was overwhelmingly this category (so a solve survives words being renamed
+   * or replaced).
    */
   completions: number
+  /** `completions / mergedPlayers`. */
   completionRate: number
   /**
-   * Pings where the category was completed or reached one word short of the
-   * current config. A tiebreaker when few players finish a category outright.
+   * Players whose latest board completed the category or reached one word
+   * short of the current config. A tiebreaker when few players finish a
+   * category outright.
    */
   almostCompletions: number
+  /** `almostCompletions / mergedPlayers`. */
   almostRate: number
-  /** Pings where at least one of the category's words was merged. */
+  /** `mergedPlayers / players`: share of engaged players who merged a word. */
   mergeRate: number
   /** Mean size of the largest group containing this category's words. */
   avgLargestGroup: number
   /** Largest number of this category's words ever seen in a single group. */
   maxLargestGroup: number
+  /** Players who made a rejected merge involving this category. */
+  mistakePlayers: number
+  /**
+   * Engaged players whose client reports mistakes. The denominator of
+   * `mistakeRate`; exposed so small samples are visible.
+   */
+  mistakeDenominator: number
+  /** `mistakePlayers / mistakeDenominator`. */
+  mistakeRate: number
 }
 
 export interface WordStat {
   text: string
   categoryId: string
-  /** Pings where the word appeared inside a group of 2+. */
+  /**
+   * Players who engaged with the word: merged at least one word of its
+   * category, or confused this specific word. Players who never touched the
+   * category are excluded.
+   */
+  players: number
+  /** Players who merged this word into a group of 2+. */
   mergeCount: number
+  /** `mergeCount / players`. */
   mergeRate: number
-  /** Mean group size across all pings; an unmerged word counts as size 1. */
+  /** Mean group size across engaged players; an unmerged word counts as 1. */
   avgGroupSize: number
-  /** Mean group size across only the pings where the word was merged. */
+  /** Mean group size across only the players who merged the word. */
   avgGroupSizeWhenMerged: number
   maxGroupSize: number
+  /** Players who had this word in a rejected merge. */
+  mistakePlayers: number
+  /** Engaged players whose client reports mistakes (the rate's denominator). */
+  mistakeDenominator: number
+  /** `mistakePlayers / mistakeDenominator`. */
+  mistakeRate: number
+  /**
+   * Times this word was the single missing word when a player had all but one
+   * of its category's words in one group. A direct signal for the hardest word
+   * in a category.
+   */
+  leftOutCount: number
+  /** `leftOutCount / players`. */
+  leftOutRate: number
 }
 
 export interface PairStat {
@@ -126,6 +184,7 @@ export interface PlayerStat {
   mistakes: number
   drags: number
   searches: number
+  partialSearches: number
 }
 
 /** A distinct client build seen in the pings. */

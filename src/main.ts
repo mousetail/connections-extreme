@@ -25,6 +25,7 @@ import { formatErrorDetail, showFatalError } from './ui/fatalError.ts'
 import { createHud } from './ui/hud.ts'
 import { createSearch, type Search } from './ui/search.ts'
 import { createWordDialog } from './ui/wordDialog.ts'
+import { startUpdateChecker } from './update/updateCheck.ts'
 
 const app = document.querySelector<HTMLDivElement>('#app')
 if (app === null) {
@@ -66,27 +67,10 @@ const bootstrap = (): void => {
   const saved = loadGame(categories.categories)
   const state = saved ?? createGame({ categories: categories.categories })
 
-  // The backend rejected our pings with a 400 several times, which usually means
-  // it now expects a field this build does not send. Offer a reload to update.
-  const showUpdatePrompt = (): void => {
-    const dialog = createConfirmDialog({
-      title: 'Update available',
-      message:
-        'The game could not send its statistics. A newer version may be available. Reload the page to update.',
-      confirmLabel: 'Reload',
-      cancelLabel: 'Later',
-      onConfirm: () => window.location.reload(),
-    })
-
-    app.append(dialog.element)
-    dialog.focus()
-  }
-
   // A fresh board starts a new set of per-game analytics counters.
   const analytics = createAnalytics({
     state,
     reset: saved === null,
-    onOutdated: showUpdatePrompt,
   })
   const world = new PhysicsWorld(state)
   const camera = new Camera(world.bounds)
@@ -269,6 +253,24 @@ const bootstrap = (): void => {
   hud.bar.append(search.element)
   hud.element.append(search.overlay)
   app.append(hud.element)
+
+  // A newer build may be deployed while this tab stays open. Poll the deployed
+  // commit and offer a reload once it no longer matches this build.
+  startUpdateChecker({
+    onOutdated: () => {
+      const dialog = createConfirmDialog({
+        title: 'Update available',
+        message:
+          'A newer version of the game is available. Reload the page to update.',
+        confirmLabel: 'Reload',
+        cancelLabel: 'Later',
+        onConfirm: () => window.location.reload(),
+      })
+
+      app.append(dialog.element)
+      dialog.focus()
+    },
+  })
 
   if (import.meta.env.DEV) {
     Object.assign(window, {

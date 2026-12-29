@@ -130,6 +130,8 @@ const bootstrap = (): void => {
 
     const dialog = createWordDialog({
       word: word.text,
+      onDuckDuckGo: () => analytics.recordDuckDuckGoLookup(),
+      onWikipedia: () => analytics.recordWikipediaLookup(),
       onClose() {
         activeDialog = null
         input.setEditingId(null)
@@ -156,6 +158,7 @@ const bootstrap = (): void => {
     }
 
     const previousCamera = { x: camera.x, y: camera.y, zoom: camera.zoom }
+    const originalLabel = bubble.label
 
     const dialog = createBubbleDialog({
       bubble,
@@ -167,7 +170,15 @@ const bootstrap = (): void => {
         saves.save(state)
         search?.refresh()
       },
+      onColorChange() {
+        analytics.recordColorChange()
+      },
       onClose() {
+        // Count a naming session only when it left a name that differs from the
+        // one the dialog opened with, so opening and closing is not a "name".
+        if (bubble.label !== null && bubble.label !== originalLabel) {
+          analytics.recordCustomCategoryName()
+        }
         activeDialog = null
         input.setEditingId(null)
         input.setDialogRect(null)
@@ -218,7 +229,10 @@ const bootstrap = (): void => {
   })
 
   const hud = createHud({
-    onCenter: () => camera.focusOnCenter(),
+    onCenter: () => {
+      camera.focusOnCenter()
+      analytics.recordCenterUse()
+    },
     onShuffle: () => {
       shuffleBubbles(state.bubbles)
       world.resolve()
@@ -226,6 +240,7 @@ const bootstrap = (): void => {
       // Shuffling only moves bubbles; the new positions are persisted with the
       // next merge rather than on their own.
       saves.save(state)
+      analytics.recordShuffleUse()
     },
     onNewGame: () => {
       const dialog = createConfirmDialog({

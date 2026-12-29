@@ -15,6 +15,18 @@ export interface Ping {
   searches: number
   /** Debounced queries typed in the search box, whether or not committed. */
   partialSearches: number
+  /** Groups the player gave a custom name (or renamed). */
+  customCategoryNames: number
+  /** Times the player used the "center" view control. */
+  centerUses: number
+  /** Times the player used the "shuffle" view control. */
+  shuffleUses: number
+  /** Times the player opened a DuckDuckGo lookup for a word. */
+  duckduckgoLookups: number
+  /** Times the player opened a Wikipedia lookup for a word. */
+  wikipediaLookups: number
+  /** Times the player changed a group's colour. */
+  colorChanges: number
   recentSearches: string[]
   /**
    * Rejected merges the client had not reported yet when it sent this ping,
@@ -49,6 +61,18 @@ export interface Overview {
   avgSearches: number
   /** Mean, across players, of their highest partial-search count. */
   avgPartialSearches: number
+  /** Mean, across players, of their highest custom-name count. */
+  avgCustomCategoryNames: number
+  /** Mean, across players, of their highest center-control count. */
+  avgCenterUses: number
+  /** Mean, across players, of their highest shuffle-control count. */
+  avgShuffleUses: number
+  /** Mean, across players, of their highest DuckDuckGo lookup count. */
+  avgDuckDuckGoLookups: number
+  /** Mean, across players, of their highest Wikipedia lookup count. */
+  avgWikipediaLookups: number
+  /** Mean, across players, of their highest colour-change count. */
+  avgColorChanges: number
   /** Mean number of merged groups visible per ping. */
   avgMergesPerPing: number
   /**
@@ -185,6 +209,12 @@ export interface PlayerStat {
   drags: number
   searches: number
   partialSearches: number
+  customCategoryNames: number
+  centerUses: number
+  shuffleUses: number
+  duckduckgoLookups: number
+  wikipediaLookups: number
+  colorChanges: number
 }
 
 /** A distinct client build seen in the pings. */

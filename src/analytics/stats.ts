@@ -25,6 +25,12 @@ export function defaultAnalyticsStats(playerId: string): AnalyticsStats {
     dragsWithoutMerge: 0,
     searches: 0,
     partialSearches: 0,
+    customCategoryNames: 0,
+    centerUses: 0,
+    shuffleUses: 0,
+    duckduckgoLookups: 0,
+    wikipediaLookups: 0,
+    colorChanges: 0,
     recentSearches: [],
     recentMistakes: [],
   }
@@ -49,6 +55,12 @@ export function loadAnalyticsStats(
       dragsWithoutMerge: nonNegativeInteger(parsed.dragsWithoutMerge),
       searches: nonNegativeInteger(parsed.searches),
       partialSearches: nonNegativeInteger(parsed.partialSearches),
+      customCategoryNames: nonNegativeInteger(parsed.customCategoryNames),
+      centerUses: nonNegativeInteger(parsed.centerUses),
+      shuffleUses: nonNegativeInteger(parsed.shuffleUses),
+      duckduckgoLookups: nonNegativeInteger(parsed.duckduckgoLookups),
+      wikipediaLookups: nonNegativeInteger(parsed.wikipediaLookups),
+      colorChanges: nonNegativeInteger(parsed.colorChanges),
       recentSearches: stringArray(parsed.recentSearches)
         .map((entry) => truncateUtf8(entry, MAX_RECENT_SEARCH_BYTES))
         .filter((entry) => entry !== '')

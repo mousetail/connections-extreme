@@ -1,6 +1,6 @@
-# 20 by 20
+# Connections Extreme
 
-A browser game where 400 word bubbles must be combined into 20 hidden categories of 20 words each.
+A browser game where word bubbles must be combined into at least 20 hidden categories of 20 words each.
 
 - [Game specification](./specs.md)
 - [Category source content](./categories.md)
@@ -35,6 +35,7 @@ npm run typecheck            # TypeScript only
 npm run test                 # run unit tests
 npm run test:watch           # run unit tests in watch mode
 npm run validate:categories  # validate the YAML category config
+npm run analytics            # fetch pings and build the analytics dashboard
 ```
 
 ## Controls
@@ -42,6 +43,8 @@ npm run validate:categories  # validate the YAML category config
 - **Drag** a bubble onto another to try to merge them. A merge only happens
   when the dragged bubble's centre is near the target's centre; otherwise the
   board redistributes and the mistake counter goes up.
+- **Drag a bubble to the edge of the screen** to scroll the board in that
+  direction, so bubbles that are off screen can be reached without letting go.
 - **Double-click** a group (2+ words) to name it and choose its colour.
 - **Double-click** a single word to look it up on DuckDuckGo or Wikipedia
   (both open in a new tab).
@@ -94,14 +97,159 @@ The tuning panel re-solves automatically when a slider changes.
 
 ## Saving
 
-Progress is saved to `localStorage` under `20by20.save` after merges, when the
-tab is hidden or unloaded, and once when a fresh board is created. On reload the
-saved board is restored; if the save is corrupt or no longer matches the enabled
-categories it is ignored and a new game starts. Use **New game** in the HUD to
-clear the save and start over.
+Progress is saved to `localStorage` under `20by20.save` after a merge
+(successful or rejected) and after a label/colour change, and once when a board
+is loaded or created. Hiding or closing the tab only writes when there are
+unsaved changes, so a tab that was never played cannot overwrite another tab's
+progress. A periodic timer retries an unsaved change if the immediate write
+failed. Incidental movement (dragging or shuffling without merging) is not saved
+on its own; those positions are persisted with the next merge. On reload the
+saved board is restored. Use **New game** in the HUD to clear the save and start
+over.
+
+Saves are migrated when the category configuration changes instead of being
+discarded:
+
+- items are matched by text, so reordering a category is harmless;
+- removed or renamed items drop out of their groups;
+- new items appear as fresh single bubbles.
+
+Renamed items are deliberately not mapped onto their replacement: the new item
+may be a completely different thing, so the player should solve it themselves.
+
+Only structurally corrupt saves (bad types, non-finite positions, duplicate
+bubble ids) are ignored.
 
 The save format is versioned (`SAVE_VERSION` in `src/game/persistence.ts`).
-Bump the version when the shape changes so old saves are discarded cleanly.
+Version 1 stored word ids; version 2 stores item text. Version 1 saves are still
+read and are upgraded to version 2 on the next save.
+
+## Analytics
+
+The game sends anonymous usage statistics to the shared backend at
+`https://fractal-hash-backend.mousetail.nl/20x20-stats` (or
+`http://localhost:8080/20x20-stats` when running on localhost). Pings are
+best-effort: a failed request never affects play.
+
+Each ping contains:
+
+- a random 32-character player id, stored in `localStorage` under
+  `20by20.playerId`;
+- the current mistake count;
+- how many drags ended without a merge;
+- how many searches were committed;
+- how many partial searches were typed: a debounced (~500 ms) count of
+  non-empty queries in the search box, whether or not they were committed with
+  Enter, so a burst of keystrokes counts once;
+- how many groups the player gave a custom name (or renamed) in the edit dialog;
+- how many times the "center" and "shuffle" view controls were used;
+- how many times the DuckDuckGo and Wikipedia word lookups were opened;
+- how many times a group's colour was changed;
+- the last three committed searches;
+- the actual mistakes since the last ping (up to ten), each a pair of categories
+  with the words on each side, so the dashboard can see which categories players
+  confuse. The list is cleared once a ping is sent, so each ping reports only the
+  mistakes it has not sent before;
+- every group of 2+ words, as nested merge lists such as
+  `["Permit", "Visa", ["Passport", "Diploma"]]`. When two groups merge, the
+  larger group (by word count) becomes the base and the smaller one is appended
+  as a nested list; a single word is appended flat. Ties keep the surviving
+  bubble's group on the left.
+- the git commit the client was built from (`gitCommit`), so a ping can be traced
+  back to the exact categories in that revision. Vite injects it at build time
+  (`define` in `vite.config.js`); it is `<commit>-dirty` for an uncommitted build
+  and `unknown` outside a git checkout.
+
+A ping is sent when two groups merge (always) or when any other merge happens
+(one time in four). The per-game counters are stored under `20by20.analytics`
+and reset when a new game starts; the player id is kept.
+
+The endpoint is implemented and confirmed. The backend caps each recent search
+at 200 UTF-8 bytes, so the client truncates longer queries before storing them.
+It also caps the whole request at 2 MB and the merge tree at 400 word leaves
+with a nesting depth of 20, all of which the game stays well within.
+
+The merge structure is part of the game model (`Bubble.structure`) and is saved
+with the game. Older saves without it are restored with a flat structure.
+
+For analysis, the backend also exposes a token-protected
+`GET /20x20-stats` list endpoint; the game client does not use it.
+
+### Analytics dashboard
+
+`npm run analytics` (`scripts/analytics-dashboard.ts`) reads every ping from
+`GET /20x20-stats`, analyses it, and writes a self-contained HTML dashboard to
+`analytics/dashboard.html` (plus the raw analysis as `analytics/analysis.json`).
+The `analytics/` directory is git-ignored.
+
+It reports the overview (pings, players, average
+mistakes/drags/searches/partial searches), a feature-usage summary (custom
+names, center/shuffle controls, DuckDuckGo/Wikipedia lookups, colour changes),
+config versions, category and word difficulty, the most common independent
+merges and co-occurring word pairs, the category pairs players confuse, common
+search terms, and per-player counters.
+
+Board statistics (categories and words) are **per player**, using each player's
+latest board. A player who pings many times therefore does not dominate the
+averages. To keep early quitters from dragging down categories they never
+touched, a category is only counted for a player who *engaged* with it (merged
+one of its words or made a rejected merge involving it), and a word is only
+counted for a player who merged a word of its category or confused that specific
+word. A word is "merged" when it sits in a group of 2+.
+
+An *independent merge* is a pair of words that merged while neither was already
+part of a group. Because `mergeStructures` always keeps the larger group as the
+base and appends the smaller one, the merge tree is reconstructed exactly: the
+first two elements of a list are the pair that started the base group, and every
+nested list is a group merged in whole (so it contributes its own pair).
+
+Word-pair counts are **per player, not per ping**: each player contributes only
+their latest board, so a player who pings many times does not inflate every pair
+they have ever made. The count is therefore the number of distinct players who
+produced the pair.
+
+The config-versions section lists the distinct git commits seen in the pings
+with their ping and player counts, so a group that looks incomplete can be
+matched against the categories in the exact revision the player was using.
+
+Category difficulty shows two bars per category. The solid bar is the
+*completion* rate: a player's latest board where all of a category's words share
+one group, or where a full group of 20 words is overwhelmingly that category
+(tolerating up to 3 words renamed or replaced since the solve, so config churn
+does not erase it). The striped bar behind it is the *almost-completion* rate:
+completed, or one word short of the current config. The almost rate is the
+tiebreaker when few players finish a category outright. Both rates are over
+players who merged at least one of the category's words.
+
+Mistake statistics come from the `recentMistakes` window newer clients send
+(older pings omit the field entirely). Each rejected merge is attributed to both
+categories and to every word on either side. A category's or word's *mistake
+rate* is the share of mistake-reporting engaged players who confused it; only
+clients that report mistakes are in the denominator, so old pings do not dilute
+the rate. The dashboard ranks "most confused" by the number of players first, so
+a one-player sample does not outrank a category several players confused.
+
+A word's *left out* count is the number of times it was the single missing word
+when a player had all but one of a category's words in one group. It is the most
+direct signal for the hardest word in a category.
+
+The token is read from `TWENTY_BY_TWENTY_TOKEN` and falls back to a read-only
+default baked into the script. Options: `--out`, `--json`/`--no-json`,
+`--base-url`, `--token`, `--limit` (page size, 1–500).
+
+## Updates
+
+A tab can stay open across a deployment, so it may be running an older build
+than the one now served. To catch that, the GitHub Pages workflow writes the
+deployed commit to `dist/.commit-hash`, published at
+`https://mousetail.github.io/connections-extreme/.commit-hash`.
+
+Every ten minutes the client fetches `./.commit-hash` and compares it with the
+commit it was built from (`GIT_COMMIT`). When they differ, it offers to reload
+the page so the player picks up the new version. The check is skipped when the
+build has no known commit (no git checkout) or the marker cannot be read, so a
+missing file never triggers a spurious prompt, and the player is asked at most
+once per session. A `-dirty` suffix on a local build is ignored when comparing.
 
 ## Search
 
@@ -133,11 +281,14 @@ src/                     application source
 src/data/categories.yaml game category configuration
 src/data/                YAML schema, loader, and validation
 src/game/                core game model (types, creation, merging, progress, win, search)
+src/analytics/           player id, counters, and analytics pings
+src/update/              deployed-commit check and reload prompt
 src/physics/             tunable config and Voronoi constraint solver
 src/render/              camera, canvas renderer, text layout
 src/input/               pointer, drag, pan, and zoom handling
 src/ui/                  HUD, search, dialogs, and dev tuning panel
 scripts/                 development scripts
+scripts/analytics/       analytics fetch, analysis, and dashboard rendering
 public/                  static assets
 specs.md                 product specification
 categories.md            original category content

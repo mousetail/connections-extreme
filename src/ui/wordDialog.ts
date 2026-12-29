@@ -1,5 +1,9 @@
 export interface WordDialogOptions {
   word: string
+  /** Called when the player opens the DuckDuckGo lookup. */
+  onDuckDuckGo?(): void
+  /** Called when the player opens the Wikipedia lookup. */
+  onWikipedia?(): void
   onClose?(): void
 }
 
@@ -44,6 +48,9 @@ export function createWordDialog(options: WordDialogOptions): WordDialog {
   word.textContent = options.word
   duckduckgo.href = `https://duckduckgo.com/?q=${encodeURIComponent(options.word)}`
   wikipedia.href = `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(options.word)}`
+
+  duckduckgo.addEventListener('click', () => options.onDuckDuckGo?.())
+  wikipedia.addEventListener('click', () => options.onWikipedia?.())
 
   const previousFocus =
     document.activeElement instanceof HTMLElement

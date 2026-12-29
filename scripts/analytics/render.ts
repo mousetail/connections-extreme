@@ -129,6 +129,24 @@ function renderOverview(analysis: Analysis): string {
 </section>`
 }
 
+function renderFeatureUsage(analysis: Analysis): string {
+  const { overview } = analysis
+  const cards = [
+    card('Custom names / player', number(overview.avgCustomCategoryNames, 1), 'highest count'),
+    card('Center / player', number(overview.avgCenterUses, 1), 'highest count'),
+    card('Shuffle / player', number(overview.avgShuffleUses, 1), 'highest count'),
+    card('DuckDuckGo / player', number(overview.avgDuckDuckGoLookups, 1), 'highest count'),
+    card('Wikipedia / player', number(overview.avgWikipediaLookups, 1), 'highest count'),
+    card('Colour changes / player', number(overview.avgColorChanges, 1), 'highest count'),
+  ]
+
+  return `<section>
+  <h2>Feature usage</h2>
+  <p class="note">Mean per player of each player's highest count. "Custom names" counts groups a player named or renamed; "colour changes" counts colour swatches picked.</p>
+  <div class="cards">${cards.join('')}</div>
+</section>`
+}
+
 function renderVersions(analysis: Analysis): string {
   const versions = analysis.versions
   if (versions.length === 0) {
@@ -555,6 +573,12 @@ function renderPlayers(analysis: Analysis): string {
     integer(player.drags),
     integer(player.searches),
     integer(player.partialSearches),
+    integer(player.customCategoryNames),
+    integer(player.centerUses),
+    integer(player.shuffleUses),
+    integer(player.duckduckgoLookups),
+    integer(player.wikipediaLookups),
+    integer(player.colorChanges),
   ])
 
   return `<section>
@@ -568,6 +592,12 @@ function renderPlayers(analysis: Analysis): string {
       { label: 'Drags w/o merge', numeric: true },
       { label: 'Searches', numeric: true },
       { label: 'Partial searches', numeric: true },
+      { label: 'Custom names', numeric: true },
+      { label: 'Center', numeric: true },
+      { label: 'Shuffle', numeric: true },
+      { label: 'DuckDuckGo', numeric: true },
+      { label: 'Wikipedia', numeric: true },
+      { label: 'Colour changes', numeric: true },
     ],
     rows,
   )}
@@ -756,6 +786,7 @@ export function renderDashboard(analysis: Analysis): string {
   ${renderHeader(analysis)}
   <main class="wrap">
     ${renderOverview(analysis)}
+    ${renderFeatureUsage(analysis)}
     ${renderVersions(analysis)}
     ${renderCategories(analysis)}
     ${renderWords(analysis)}

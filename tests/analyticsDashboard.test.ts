@@ -11,6 +11,12 @@ function ping(overrides: Partial<Ping> & { playerId: string }): Ping {
     dragsWithoutMerge: 0,
     searches: 0,
     partialSearches: 0,
+    customCategoryNames: 0,
+    centerUses: 0,
+    shuffleUses: 0,
+    duckduckgoLookups: 0,
+    wikipediaLookups: 0,
+    colorChanges: 0,
     recentSearches: [],
     recentMistakes: [],
     merges: [],
@@ -83,6 +89,12 @@ describe('analyze', () => {
       dragsWithoutMerge: 2,
       searches: 1,
       partialSearches: 4,
+      customCategoryNames: 1,
+      centerUses: 2,
+      shuffleUses: 0,
+      duckduckgoLookups: 1,
+      wikipediaLookups: 0,
+      colorChanges: 3,
       recentSearches: ['a1'],
       merges: [
         ['a1', 'a2'],
@@ -95,6 +107,12 @@ describe('analyze', () => {
       dragsWithoutMerge: 3,
       searches: 2,
       partialSearches: 5,
+      customCategoryNames: 2,
+      centerUses: 3,
+      shuffleUses: 1,
+      duckduckgoLookups: 1,
+      wikipediaLookups: 2,
+      colorChanges: 4,
       recentSearches: ['a1', 'b1'],
       merges: [['a1', 'a2', 'a3']],
     }),
@@ -110,6 +128,12 @@ describe('analyze', () => {
     expect(analysis.overview.avgDrags).toBe(1.5)
     expect(analysis.overview.avgSearches).toBe(1)
     expect(analysis.overview.avgPartialSearches).toBe(2.5)
+    expect(analysis.overview.avgCustomCategoryNames).toBe(1)
+    expect(analysis.overview.avgCenterUses).toBe(1.5)
+    expect(analysis.overview.avgShuffleUses).toBe(0.5)
+    expect(analysis.overview.avgDuckDuckGoLookups).toBe(0.5)
+    expect(analysis.overview.avgWikipediaLookups).toBe(1)
+    expect(analysis.overview.avgColorChanges).toBe(2)
     expect(analysis.overview.avgMergesPerPing).toBe(1)
     expect(analysis.overview.avgMergesPerPlayer).toBe(0.5)
     expect(analysis.overview.totalMerges).toBe(3)
@@ -186,6 +210,12 @@ describe('analyze', () => {
       drags: 3,
       searches: 2,
       partialSearches: 5,
+      customCategoryNames: 2,
+      centerUses: 3,
+      shuffleUses: 1,
+      duckduckgoLookups: 1,
+      wikipediaLookups: 2,
+      colorChanges: 4,
     })
   })
 
@@ -587,6 +617,14 @@ describe('renderDashboard', () => {
 
   it('renders the config versions section', () => {
     expect(html).toContain('Config versions')
+  })
+
+  it('renders the feature usage section', () => {
+    expect(html).toContain('Feature usage')
+    expect(html).toContain('Custom names / player')
+    expect(html).toContain('DuckDuckGo / player')
+    expect(html).toContain('Wikipedia / player')
+    expect(html).toContain('Colour changes / player')
   })
 
   it('renders the mistakes section', () => {

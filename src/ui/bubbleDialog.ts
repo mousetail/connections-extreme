@@ -15,6 +15,8 @@ export interface BubbleDialogOptions {
   bubble: Bubble
   /** Called whenever the player edits the name or colour, or reveals. */
   onChange(result: BubbleDialogResult): void
+  /** Called when the player picks a different colour swatch. */
+  onColorChange?(): void
   /** Called when the dialog closes. */
   onClose?(): void
 }
@@ -108,10 +110,12 @@ export function createBubbleDialog(
 
   swatchButtons.forEach((button, index) => {
     button.addEventListener('click', () => {
+      const changed = SWATCH_HUES[index] !== hue
       hue = SWATCH_HUES[index]
       selected = index
       updateSwatches()
       emit()
+      if (changed) options.onColorChange?.()
     })
   })
 

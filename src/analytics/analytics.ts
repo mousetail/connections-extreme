@@ -57,6 +57,18 @@ export interface Analytics {
    * later committed.
    */
   recordPartialSearch(): void
+  /** Count a group the player named or renamed in the edit dialog. */
+  recordCustomCategoryName(): void
+  /** Count a use of the "center" view control. */
+  recordCenterUse(): void
+  /** Count a use of the "shuffle" view control. */
+  recordShuffleUse(): void
+  /** Count an external DuckDuckGo lookup for a word. */
+  recordDuckDuckGoLookup(): void
+  /** Count an external Wikipedia lookup for a word. */
+  recordWikipediaLookup(): void
+  /** Count a change of a group's colour. */
+  recordColorChange(): void
   /** Decide whether to ping after a merge and send the payload. */
   recordMerge(aWords: number, bWords: number): void
   /** A snapshot of the current counters. */
@@ -102,6 +114,12 @@ export function buildPayload(
     dragsWithoutMerge: stats.dragsWithoutMerge,
     searches: stats.searches,
     partialSearches: stats.partialSearches,
+    customCategoryNames: stats.customCategoryNames,
+    centerUses: stats.centerUses,
+    shuffleUses: stats.shuffleUses,
+    duckduckgoLookups: stats.duckduckgoLookups,
+    wikipediaLookups: stats.wikipediaLookups,
+    colorChanges: stats.colorChanges,
     recentSearches: [...stats.recentSearches],
     recentMistakes: stats.recentMistakes.map(cloneMistakePair),
     merges: currentMerges(state),
@@ -199,6 +217,36 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     persist()
   }
 
+  const recordCustomCategoryName = (): void => {
+    stats = { ...stats, customCategoryNames: stats.customCategoryNames + 1 }
+    persist()
+  }
+
+  const recordCenterUse = (): void => {
+    stats = { ...stats, centerUses: stats.centerUses + 1 }
+    persist()
+  }
+
+  const recordShuffleUse = (): void => {
+    stats = { ...stats, shuffleUses: stats.shuffleUses + 1 }
+    persist()
+  }
+
+  const recordDuckDuckGoLookup = (): void => {
+    stats = { ...stats, duckduckgoLookups: stats.duckduckgoLookups + 1 }
+    persist()
+  }
+
+  const recordWikipediaLookup = (): void => {
+    stats = { ...stats, wikipediaLookups: stats.wikipediaLookups + 1 }
+    persist()
+  }
+
+  const recordColorChange = (): void => {
+    stats = { ...stats, colorChanges: stats.colorChanges + 1 }
+    persist()
+  }
+
   const recordMerge = (aWords: number, bWords: number): void => {
     if (!shouldPing(aWords, bWords, random)) return
     const payload = buildPayload(state, stats)
@@ -218,6 +266,12 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     recordMistake,
     recordSearch,
     recordPartialSearch,
+    recordCustomCategoryName,
+    recordCenterUse,
+    recordShuffleUse,
+    recordDuckDuckGoLookup,
+    recordWikipediaLookup,
+    recordColorChange,
     recordMerge,
     stats: () => ({
       ...stats,

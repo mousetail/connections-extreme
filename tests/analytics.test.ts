@@ -83,6 +83,12 @@ function stats(overrides: Partial<AnalyticsStats> = {}): AnalyticsStats {
     dragsWithoutMerge: 0,
     searches: 0,
     partialSearches: 0,
+    customCategoryNames: 0,
+    centerUses: 0,
+    shuffleUses: 0,
+    duckduckgoLookups: 0,
+    wikipediaLookups: 0,
+    colorChanges: 0,
     recentSearches: [],
     recentMistakes: [],
     ...overrides,
@@ -196,6 +202,12 @@ describe('buildPayload', () => {
       dragsWithoutMerge: 4,
       searches: 2,
       partialSearches: 0,
+      customCategoryNames: 0,
+      centerUses: 0,
+      shuffleUses: 0,
+      duckduckgoLookups: 0,
+      wikipediaLookups: 0,
+      colorChanges: 0,
       recentSearches: ['visa'],
       recentMistakes: [],
       merges: [['Permit', 'Visa']],
@@ -405,6 +417,44 @@ describe('createAnalytics', () => {
     ).toBe(2)
   })
 
+  it('counts feature usage and persists it', () => {
+    const storage = new MemoryStorage()
+    const analytics = createAnalytics({
+      state: makeState(['a']),
+      storage,
+      playerStorage: storage,
+      random: () => 0.5,
+    })
+
+    analytics.recordCustomCategoryName()
+    analytics.recordCenterUse()
+    analytics.recordCenterUse()
+    analytics.recordShuffleUse()
+    analytics.recordDuckDuckGoLookup()
+    analytics.recordWikipediaLookup()
+    analytics.recordWikipediaLookup()
+    analytics.recordColorChange()
+
+    expect(analytics.stats()).toMatchObject({
+      customCategoryNames: 1,
+      centerUses: 2,
+      shuffleUses: 1,
+      duckduckgoLookups: 1,
+      wikipediaLookups: 2,
+      colorChanges: 1,
+    })
+
+    const reloaded = loadAnalyticsStats(analytics.stats().playerId, storage)
+    expect(reloaded).toMatchObject({
+      customCategoryNames: 1,
+      centerUses: 2,
+      shuffleUses: 1,
+      duckduckgoLookups: 1,
+      wikipediaLookups: 2,
+      colorChanges: 1,
+    })
+  })
+
   it('deduplicates recent searches case-insensitively', () => {
     const analytics = createAnalytics({
       state: makeState(['a']),
@@ -440,6 +490,12 @@ describe('createAnalytics', () => {
       dragsWithoutMerge: 0,
       searches: 0,
       partialSearches: 0,
+      customCategoryNames: 0,
+      centerUses: 0,
+      shuffleUses: 0,
+      duckduckgoLookups: 0,
+      wikipediaLookups: 0,
+      colorChanges: 0,
       recentSearches: [],
       recentMistakes: [],
     })

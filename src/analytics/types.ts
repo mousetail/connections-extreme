@@ -28,6 +28,18 @@ export interface AnalyticsStats {
    * committed. Counts a pause in typing, not every keystroke.
    */
   partialSearches: number
+  /** Groups the player gave a custom name (or renamed) in the edit dialog. */
+  customCategoryNames: number
+  /** Times the player used the "center" view control. */
+  centerUses: number
+  /** Times the player used the "shuffle" view control. */
+  shuffleUses: number
+  /** Times the player opened a DuckDuckGo lookup for a word. */
+  duckduckgoLookups: number
+  /** Times the player opened a Wikipedia lookup for a word. */
+  wikipediaLookups: number
+  /** Times the player changed a group's colour. */
+  colorChanges: number
   /** The three most recent committed searches, newest first. */
   recentSearches: string[]
   /**
@@ -45,6 +57,18 @@ export interface AnalyticsPayload {
   searches: number
   /** Debounced queries typed in the search box, whether or not committed. */
   partialSearches: number
+  /** Groups the player gave a custom name (or renamed). */
+  customCategoryNames: number
+  /** Times the player used the "center" view control. */
+  centerUses: number
+  /** Times the player used the "shuffle" view control. */
+  shuffleUses: number
+  /** Times the player opened a DuckDuckGo lookup for a word. */
+  duckduckgoLookups: number
+  /** Times the player opened a Wikipedia lookup for a word. */
+  wikipediaLookups: number
+  /** Times the player changed a group's colour. */
+  colorChanges: number
   recentSearches: string[]
   /** Rejected merges since the last ping, newest first and capped. */
   recentMistakes: MistakePair[]

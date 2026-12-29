@@ -1,4 +1,4 @@
-# 20 by 20 — Implementation Plan
+# Connections Extreme — Implementation Plan
 
 Source specification: [specs.md](./specs.md)  
 Content source: [categories.md](./categories.md)
@@ -99,8 +99,8 @@ tests/
 | M2 | Core game rules | T2.1–T2.6 |
 | M3 | Physics, rendering, dragging | T3.1–T3.7 |
 | M4 | HUD and dialogs | T4.1–T4.6 |
-| M5 | Player tools | T5.1–T5.6 |
-| M6 | Polish, testing, release | T6.1–T6.5 |
+| M5 | Player tools | T5.1–T5.7 |
+| M6 | Polish, testing, release | T6.1–T6.6 |
 
 Suggested critical path: **M0 → M1 → M2 → M3 → M4 → M5 → M6**. M1 and M2 can overlap once the YAML schema is fixed. M4 can start once the game state API is stable. M5 depends on M3 (camera) and M4 (dialogs).
 
@@ -112,7 +112,7 @@ Suggested critical path: **M0 → M1 → M2 → M3 → M4 → M5 → M6**. M1 an
 - [x] Scaffold with `npm create vite@latest . -- --template vanilla-ts`.
 - [x] Use Node/npm from nvm (`.nvmrc` pins `26.8.2`).
 - [x] Remove the demo counter/assets and replace with a minimal app shell.
-- [x] Set `package.json` name to `20x20` and the page title to `20 by 20`.
+- [x] Set `package.json` name to `20x20` and the page title to `Connections Extreme`.
 - [x] Verify `npm run build` succeeds.
 
 ### T0.2 Add development tooling — done
@@ -154,7 +154,7 @@ Suggested critical path: **M0 → M1 → M2 → M3 → M4 → M5 → M6**. M1 an
 categories:
   - id: monuments          # unique, kebab-case
     name: Monuments        # display name
-    enabled: true          # exactly 20 enabled categories
+    enabled: true          # at least 20 enabled categories
     items:                 # exactly 20 items when enabled
       - Taj Mahal
       - Mount Rushmore
@@ -178,7 +178,7 @@ categories:
 ### T1.4 Implement validation — done
 - [x] `src/data/validate.ts` exports `validateCategories(file): ValidationResult`.
 - [x] Rules for **enabled** categories:
-  - Exactly 20 enabled categories.
+  - At least 20 enabled categories (more are allowed).
   - Each enabled category has exactly 20 items.
   - No item appears in more than one enabled category.
 - [x] Additional integrity rules:
@@ -197,12 +197,12 @@ categories:
 - **Acceptance:** `npm run validate:categories` fails with a clear message when the enabled set is wrong; `npm run build` runs it first.
 
 ### T1.6 Curate the enabled set — done (initial set)
-- [x] Choose exactly 20 enabled categories.
+- [x] Choose at least 20 enabled categories.
 - [x] Current complete categories (20 items each): Monuments, Games, Blood on the Clocktower Characters, Holidays, Minerals, Organs, Important Documents, Trees, Toolbox Contents, Architectural Elements, Shapes, Geographic Elements, Emotions, Sports, Trades, Parts of a Ship, Obra Dinn Characters, 2026 Heads of State, Non-Human Body Parts, Roller Coaster Tycoon 2 Rides, Linux Distributions.
 - [x] Incomplete categories: Train Companies (17), Classic Puzzles (19), Reptiles (18), D&D Ability Scores (18), Kitchen Appliances (17).
 - [x] Initial set: enable the 20 complete categories except `heads-of-state-2026` (time-sensitive); keep the five incomplete categories disabled.
 - [x] Resolve the known overlap: `Maze` only appears in the disabled Classic Puzzles category, so it does not conflict with Roller Coaster Tycoon 2 Rides. Linux `Arch` was renamed to `Arch Linux` to avoid overlapping with the architectural `Arch`.
-- **Acceptance:** `npm run validate:categories` passes with exactly 20 enabled categories.
+- **Acceptance:** `npm run validate:categories` passes with at least 20 enabled categories.
 
 ### T1.7 Content QA (can run in parallel with M2)
 - [ ] Fix obvious spelling errors in enabled categories (examples: `Colloseum` → `Colosseum`, `Partheon` → `Parthenon`, `Arc de Triompth` → `Arc de Triomphe`, `Buckingham Palice` → `Buckingham Palace`, `Machu Pichu` → `Machu Picchu`, `Chicken Itza` → `Chichén Itzá`, `Chrismas` → `Christmas`, `Divali` → `Diwali`, `Pentacost` → `Pentecost`, `Gipsum` → `Gypsum`, `Gall Blader` → `Gall Bladder`, `Residancy` → `Residency`, `Plataea` → `Plateau`, `Atol` → `Atoll`, `Kabardi` → `Kabaddi`, `Annaconda` → `Anaconda`, `Chamelon` → `Chameleon`, `Caymon` → `Caiman`).
@@ -224,11 +224,11 @@ categories:
 - Note: `GameState.words` is a `Map<string, Word>` so bubbles can store ids only.
 
 ### T2.2 Create the initial game state — done
-- [x] `src/game/createGame.ts` builds 400 single-word bubbles from the enabled categories.
+- [x] `src/game/createGame.ts` builds one single-word bubble per enabled item.
 - [x] Assign each bubble a stable id (`bubble-word-<categoryId>-<index>`) and a golden-angle spiral position with seeded jitter.
 - [x] Keep category ids on bubbles but never render them until revealed.
 - [x] Support an optional seed for reproducible tests (`mulberry32`).
-- **Acceptance:** A test asserts 400 bubbles, 20 categories, 20 words per category, and no shared word ids.
+- **Acceptance:** A test asserts one bubble per enabled item, one word per bubble, and no shared word ids.
 
 ### T2.3 Implement merge logic — done
 - [x] `src/game/merge.ts` exports `tryMerge(state, aId, bId)`.
@@ -421,6 +421,13 @@ categories:
 - [ ] Provide a Restart action.
 - **Acceptance:** Cancel leaves the game untouched; confirm reveals the solution and prevents further scoring.
 
+### T5.7 Edge scrolling — done
+- [x] While a bubble is dragged near the edge of the viewport, pan the camera in that direction.
+- [x] Ramp the pan speed with how deep the pointer is into the edge margin, capped at a maximum.
+- [x] Keep the dragged bubble under the pointer while the camera moves.
+- [x] Do not scroll while panning the background or during a pinch.
+- **Acceptance:** Dragging a bubble to the edge of the screen scrolls the board so off-screen bubbles can be reached without letting go.
+
 ---
 
 ## M6 — Polish, testing, and release
@@ -444,7 +451,7 @@ categories:
 - [x] Restore on reload; offer "New game".
 - [x] Version the save format.
 - **Acceptance:** Reloading mid-game restores the board; a corrupt save falls back to a new game.
-- **Notes:** `src/game/persistence.ts` (`SAVE_KEY = '20by20.save'`, `SAVE_VERSION = 1`). Words are rebuilt from the current config on load, and a save is rejected if it no longer matches the enabled categories. Saves happen after merges, on `visibilitychange`/`pagehide`, and once after a fresh board is created. "New game" clears the save and reloads.
+- **Notes:** `src/game/persistence.ts` (`SAVE_KEY = '20by20.save'`, `SAVE_VERSION = 2`). Saves store item text, so they survive category edits: items are matched by text, removed or renamed items drop out of groups, and new items appear as fresh bubbles. Version 1 saves (word ids) are still read and upgraded on the next save. A `SaveTracker` marks the game dirty only on merges (and label/colour changes); hide/close and the periodic retry only write when dirty, so an unplayed tab cannot overwrite another tab's progress. Incidental movement is saved with the next merge. Saves happen after merges, on `visibilitychange`/`pagehide` when dirty, on a periodic timer, and once when a board is loaded or created. "New game" clears the save and reloads.
 
 ### T6.4 End-to-end smoke test
 - [ ] Optional Playwright test: load the page, drag two same-category bubbles together, assert the bubble count drops and the mistake counter stays at 0.
@@ -458,6 +465,16 @@ categories:
 - [ ] Confirm no console errors on load.
 - [ ] Document how to deploy the `dist/` folder.
 - **Acceptance:** A clean checkout can be built and previewed using the README.
+
+### T6.6 Analytics — done
+- [x] Generate and persist a random player id.
+- [x] Count mistakes, drags without a merge, and committed searches.
+- [x] Keep the last three searches.
+- [x] Record the current merge tree as nested lists (groups of 2+ only).
+- [x] Ping on merge: always for group + group, one time in four otherwise.
+- [x] Send best-effort pings to `POST /20x20-stats` on the shared backend.
+- **Acceptance:** Merges produce the expected pings without affecting play; the payload matches the backend contract.
+- **Notes:** `src/analytics/` (player id, counters, ping logic) and `src/game/mergeTree.ts` (nested merge structure). The backend endpoint is implemented and confirmed; the contract is documented in `~/fractal-hash-scores/20X20_ANALYTICS_TASK.md`.
 
 ---
 
@@ -497,8 +514,8 @@ These defaults are used unless the user says otherwise:
 
 ## 6. Definition of done (MVP)
 
-- [ ] Exactly 20 enabled categories, each with 20 unique items, validated at build time.
-- [ ] 400 bubbles render and simulate at 60fps.
+- [ ] At least 20 enabled categories, each with 20 unique items, validated at build time.
+- [ ] All bubbles render and simulate at 60fps.
 - [ ] Dragging, merging, rejection, and the mistake counter work.
 - [ ] Double-click label/color dialog works; saturation scales with word count.
 - [ ] Full bubbles can reveal their category name.

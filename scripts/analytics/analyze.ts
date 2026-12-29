@@ -303,6 +303,12 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       drags: 0,
       searches: 0,
       partialSearches: 0,
+      customCategoryNames: 0,
+      centerUses: 0,
+      shuffleUses: 0,
+      duckduckgoLookups: 0,
+      wikipediaLookups: 0,
+      colorChanges: 0,
     }
     player.pings += 1
     player.mistakes = Math.max(player.mistakes, toNumber(ping.mistakes))
@@ -311,6 +317,24 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     player.partialSearches = Math.max(
       player.partialSearches,
       toNumber(ping.partialSearches),
+    )
+    player.customCategoryNames = Math.max(
+      player.customCategoryNames,
+      toNumber(ping.customCategoryNames),
+    )
+    player.centerUses = Math.max(player.centerUses, toNumber(ping.centerUses))
+    player.shuffleUses = Math.max(player.shuffleUses, toNumber(ping.shuffleUses))
+    player.duckduckgoLookups = Math.max(
+      player.duckduckgoLookups,
+      toNumber(ping.duckduckgoLookups),
+    )
+    player.wikipediaLookups = Math.max(
+      player.wikipediaLookups,
+      toNumber(ping.wikipediaLookups),
+    )
+    player.colorChanges = Math.max(
+      player.colorChanges,
+      toNumber(ping.colorChanges),
     )
     playerAccum.set(ping.playerId, player)
 
@@ -536,6 +560,18 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     avgDrags: mean(players.map((player) => player.drags)),
     avgSearches: mean(players.map((player) => player.searches)),
     avgPartialSearches: mean(players.map((player) => player.partialSearches)),
+    avgCustomCategoryNames: mean(
+      players.map((player) => player.customCategoryNames),
+    ),
+    avgCenterUses: mean(players.map((player) => player.centerUses)),
+    avgShuffleUses: mean(players.map((player) => player.shuffleUses)),
+    avgDuckDuckGoLookups: mean(
+      players.map((player) => player.duckduckgoLookups),
+    ),
+    avgWikipediaLookups: mean(
+      players.map((player) => player.wikipediaLookups),
+    ),
+    avgColorChanges: mean(players.map((player) => player.colorChanges)),
     avgMergesPerPing: totalPings > 0 ? totalMerges / totalPings : 0,
     avgMergesPerPlayer:
       latestPingByPlayer.size > 0 ? latestGroupTotal / latestPingByPlayer.size : 0,

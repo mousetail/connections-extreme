@@ -93,6 +93,12 @@ game20x20.world.config.targetGapFactor = 2.5
 game20x20.world.resolve()
 ```
 
+To jump to the victory screen, complete every category with:
+
+```js
+game20x20.win()
+```
+
 The tuning panel re-solves automatically when a slider changes.
 
 ## Saving

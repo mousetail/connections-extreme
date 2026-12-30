@@ -107,15 +107,19 @@ const bootstrap = (): void => {
 
   let winScreen: WinScreen | null = null
   const showWinScreen = (): void => {
-    if (winScreen !== null) return
+    if (winScreen === null) {
+      winScreen = createWinScreen({
+        state,
+        stats: analytics.stats(),
+        onNewGame: requestNewGame,
+      })
+      app.append(winScreen.element)
+    } else {
+      winScreen.show()
+    }
 
-    winScreen = createWinScreen({
-      state,
-      stats: analytics.stats(),
-      onNewGame: requestNewGame,
-    })
-    app.append(winScreen.element)
     winScreen.focus()
+    hud.setResultsAvailable(true)
   }
 
   let search: Search | null = null
@@ -280,6 +284,7 @@ const bootstrap = (): void => {
       analytics.recordShuffleUse()
     },
     onNewGame: requestNewGame,
+    onShowResults: () => showWinScreen(),
   })
 
   search = createSearch({
@@ -289,7 +294,7 @@ const bootstrap = (): void => {
     onSearch: (query) => analytics.recordSearch(query),
     onPartialSearch: () => analytics.recordPartialSearch(),
   })
-  hud.bar.append(search.element)
+  hud.menu.append(search.element)
   hud.element.append(search.overlay)
   app.append(hud.element)
 

@@ -61,7 +61,7 @@ body {
   right: 72px;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  grid-template-areas: 'controls search';
+  grid-template-areas: 'status menu';
   align-items: start;
   gap: 14px;
   padding: 8px 12px;
@@ -69,13 +69,74 @@ body {
   border: 2px solid #000;
 }
 
-.hud-controls {
-  grid-area: controls;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: max-content;
+/* The hamburger toggle only appears on mobile; see the media query below. */
+.hud-menu-toggle {
+  display: none;
+  grid-area: toggle;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid #000;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.hud-menu-toggle:hover,
+.hud-menu-toggle:focus-visible {
+  background: #000;
+  color: #fff;
+}
+
+.hud-menu-icon {
+  width: 18px;
+  height: 14px;
+  background:
+    linear-gradient(#000, #000) top / 100% 2px no-repeat,
+    linear-gradient(#000, #000) center / 100% 2px no-repeat,
+    linear-gradient(#000, #000) bottom / 100% 2px no-repeat;
+}
+
+.hud-menu-toggle:hover .hud-menu-icon,
+.hud-menu-toggle:focus-visible .hud-menu-icon {
+  filter: invert(1);
+}
+
+.hud-status {
+  grid-area: status;
+  display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
+}
+
+.hud-menu {
+  grid-area: menu;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-areas: 'actions search';
+  align-items: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.hud-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Shown only inside the mobile hamburger menu; hidden on desktop. */
+.hud-menu-hint {
+  display: none;
+  grid-area: hint;
+  margin: 0;
+  font-size: 12px;
+  color: #555;
 }
 
 .hud-title {
@@ -102,6 +163,10 @@ body {
   font: inherit;
   font-size: 14px;
   cursor: pointer;
+}
+
+.hud-button[hidden] {
+  display: none;
 }
 
 .hud-button:hover,
@@ -140,6 +205,10 @@ body {
   background: #fff;
   border: 2px solid #000;
   font-size: 12px;
+}
+
+.win-backdrop[hidden] {
+  display: none;
 }
 
 .win-backdrop {
@@ -517,15 +586,55 @@ body {
 
 @media (max-width: 760px) {
   .hud-bar {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'controls'
-      'search';
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-areas: 'toggle status';
+    align-items: center;
+    gap: 8px;
   }
 
-  .hud-controls {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(2, max-content);
+  .hud-bar.hud-menu-open {
+    grid-template-areas:
+      'toggle status'
+      'menu menu';
+  }
+
+  .hud-menu-toggle {
+    display: flex;
+  }
+
+  .hud-title {
+    display: none;
+  }
+
+  /* Collapsed by default; the hamburger reveals the actions and search. */
+  .hud-menu {
+    display: none;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'actions'
+      'search'
+      'hint';
+    gap: 8px;
+  }
+
+  .hud-bar.hud-menu-open .hud-menu {
+    display: grid;
+  }
+
+  .hud-menu-hint {
+    display: block;
+  }
+
+  .hud-actions {
+    flex-wrap: wrap;
+  }
+
+  /* The desktop hint is replaced by the menu hint on mobile. */
+  .hud-hint {
+    display: none;
   }
 
   .win-stats {

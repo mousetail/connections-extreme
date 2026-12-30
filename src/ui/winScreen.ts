@@ -28,6 +28,9 @@ export interface WinScreenOptions {
 export interface WinScreen {
   element: HTMLElement
   focus(): void
+  hide(): void
+  show(): void
+  isVisible(): boolean
 }
 
 /**
@@ -81,6 +84,7 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
 
       <div class="win-actions">
         <button type="button" class="dialog-button dialog-button-primary" data-action="copy">Copy result</button>
+        <button type="button" class="dialog-button" data-action="hide">View board</button>
         <button type="button" class="dialog-button" data-action="new-game">New game</button>
         <span class="win-copy-status" role="status" data-field="copy-status"></span>
       </div>
@@ -112,6 +116,10 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
   const copyButton = requireElement<HTMLButtonElement>(
     element,
     '[data-action="copy"]',
+  )
+  const hideButton = requireElement<HTMLButtonElement>(
+    element,
+    '[data-action="hide"]',
   )
   const newGameButton = requireElement<HTMLButtonElement>(
     element,
@@ -172,6 +180,11 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
       renderTimeline()
     })
 
+  const hide = (): void => {
+    element.hidden = true
+  }
+
+  hideButton.addEventListener('click', hide)
   newGameButton.addEventListener('click', () => options.onNewGame())
 
   let statusTimer: number | undefined
@@ -193,6 +206,13 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
     element,
     focus(): void {
       copyButton.focus()
+    },
+    hide,
+    show(): void {
+      element.hidden = false
+    },
+    isVisible(): boolean {
+      return !element.hidden
     },
   }
 }

@@ -163,9 +163,13 @@ const bootstrap = (): void => {
     const dialog = createBubbleDialog({
       bubble,
       onChange(result) {
+        const previousLabel = bubble.label
         bubble.label = result.label
         bubble.hue = result.hue
         if (result.reveal) bubble.revealed = true
+        if (result.label !== previousLabel) {
+          analytics.recordCategoryName(bubble.categoryId)
+        }
         saves.markDirty()
         saves.save(state)
         search?.refresh()

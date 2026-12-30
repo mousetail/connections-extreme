@@ -150,6 +150,12 @@ Each ping contains:
   with the words on each side, so the dashboard can see which categories players
   confuse. The list is cleared once a ping is sent, so each ping reports only the
   mistakes it has not sent before;
+- the custom names currently applied to each category's groups, keyed by category
+  id, but only for categories whose names changed since the last ping. A category
+  with a single named group maps to a string; several disjoint groups of the same
+  category map to an array of names; a category whose name was cleared maps to an
+  empty array. Like the mistakes, this is cleared once a ping is sent, so only
+  later changes are re-sent and no intermediate names are ever reported;
 - every group of 2+ words, as nested merge lists such as
   `["Permit", "Visa", ["Passport", "Diploma"]]`. When two groups merge, the
   larger group (by word count) becomes the base and the smaller one is appended
@@ -187,7 +193,8 @@ mistakes/drags/searches/partial searches), a feature-usage summary (custom
 names, center/shuffle controls, DuckDuckGo/Wikipedia lookups, colour changes),
 config versions, category and word difficulty, the most common independent
 merges and co-occurring word pairs, the category pairs players confuse, common
-search terms, and per-player counters.
+search terms, the custom names players give each category, and per-player
+counters.
 
 Board statistics (categories and words) are **per player**, using each player's
 latest board. A player who pings many times therefore does not dominate the

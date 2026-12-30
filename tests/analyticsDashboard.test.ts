@@ -17,6 +17,7 @@ function ping(overrides: Partial<Ping> & { playerId: string }): Ping {
     duckduckgoLookups: 0,
     wikipediaLookups: 0,
     colorChanges: 0,
+    categoryNames: {},
     recentSearches: [],
     recentMistakes: [],
     merges: [],
@@ -217,6 +218,44 @@ describe('analyze', () => {
       wikipediaLookups: 2,
       colorChanges: 4,
     })
+  })
+
+  it('aggregates custom category names per player', () => {
+    const named = analyze({
+      pings: [
+        ping({ playerId: 'p1', categoryNames: { a: 'Foo' } }),
+        ping({ playerId: 'p2', categoryNames: { a: ['Foo', 'Bar'] } }),
+      ],
+      categories,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const a = named.categoryNames.find((entry) => entry.id === 'a')
+    expect(a?.name).toBe('Alpha')
+    expect(a?.names).toEqual([
+      { name: 'Foo', players: 2 },
+      { name: 'Bar', players: 1 },
+    ])
+  })
+
+  it("uses each player's latest reported names", () => {
+    const named = analyze({
+      pings: [
+        ping({
+          playerId: 'p1',
+          receivedAt: '2026-01-01T00:00:00Z',
+          categoryNames: { a: 'Old' },
+        }),
+        ping({
+          playerId: 'p1',
+          receivedAt: '2026-01-02T00:00:00Z',
+          categoryNames: { a: 'New' },
+        }),
+      ],
+      categories,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const a = named.categoryNames.find((entry) => entry.id === 'a')
+    expect(a?.names).toEqual([{ name: 'New', players: 1 }])
   })
 
   it('groups pings by client build', () => {
@@ -625,6 +664,17 @@ describe('renderDashboard', () => {
     expect(html).toContain('DuckDuckGo / player')
     expect(html).toContain('Wikipedia / player')
     expect(html).toContain('Colour changes / player')
+  })
+
+  it('renders the category names section', () => {
+    const named = analyze({
+      pings: [ping({ playerId: 'p1', categoryNames: { a: 'Foo' } })],
+      categories,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const output = renderDashboard(named)
+    expect(output).toContain('Category names')
+    expect(output).toContain('Foo')
   })
 
   it('renders the mistakes section', () => {

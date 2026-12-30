@@ -89,6 +89,7 @@ function stats(overrides: Partial<AnalyticsStats> = {}): AnalyticsStats {
     duckduckgoLookups: 0,
     wikipediaLookups: 0,
     colorChanges: 0,
+    changedCategoryIds: [],
     recentSearches: [],
     recentMistakes: [],
     ...overrides,
@@ -208,6 +209,7 @@ describe('buildPayload', () => {
       duckduckgoLookups: 0,
       wikipediaLookups: 0,
       colorChanges: 0,
+      categoryNames: {},
       recentSearches: ['visa'],
       recentMistakes: [],
       merges: [['Permit', 'Visa']],
@@ -496,6 +498,7 @@ describe('createAnalytics', () => {
       duckduckgoLookups: 0,
       wikipediaLookups: 0,
       colorChanges: 0,
+      changedCategoryIds: [],
       recentSearches: [],
       recentMistakes: [],
     })
@@ -687,5 +690,104 @@ describe('recordMistake', () => {
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(analytics.stats().recentMistakes).toHaveLength(1)
+  })
+})
+
+describe('recordCategoryName', () => {
+  it('reports the current name of a changed category', () => {
+    const state = makeState(['Permit', 'Visa', 'Lonely'])
+    const permit = bubbleFor(state, 'Permit')
+    const visa = bubbleFor(state, 'Visa')
+    merge(state, permit.id, visa.id)
+    const group = state.bubbles.find((bubble) => bubble.wordIds.length === 2)
+    if (group === undefined) throw new Error('expected a merged group')
+    group.label = 'Travel docs'
+
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.5,
+    })
+    analytics.recordCategoryName(group.categoryId)
+
+    expect(buildPayload(state, analytics.stats()).categoryNames).toEqual({
+      [group.categoryId]: 'Travel docs',
+    })
+  })
+
+  it('lists several names for a category with disjoint named groups', () => {
+    const state = makeState(['a', 'b', 'c', 'd'])
+    const a = bubbleFor(state, 'a')
+    const b = bubbleFor(state, 'b')
+    const c = bubbleFor(state, 'c')
+    const d = bubbleFor(state, 'd')
+    merge(state, a.id, b.id)
+    merge(state, c.id, d.id)
+    const groups = state.bubbles.filter((bubble) => bubble.wordIds.length === 2)
+    groups[0].label = 'First'
+    groups[1].label = 'Second'
+
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.5,
+    })
+    analytics.recordCategoryName('category')
+
+    const names = buildPayload(state, analytics.stats()).categoryNames.category
+    expect(Array.isArray(names)).toBe(true)
+    expect(names).toEqual(expect.arrayContaining(['First', 'Second']))
+  })
+
+  it('reports a category with no current name as an empty list', () => {
+    const state = makeState(['Permit', 'Visa', 'Lonely'])
+    const permit = bubbleFor(state, 'Permit')
+    const visa = bubbleFor(state, 'Visa')
+    merge(state, permit.id, visa.id)
+
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.5,
+    })
+    analytics.recordCategoryName('category')
+
+    expect(buildPayload(state, analytics.stats()).categoryNames).toEqual({
+      category: [],
+    })
+  })
+
+  it('reports the names in the next ping and then clears them', () => {
+    const state = makeState(['a', 'b', 'c', 'd'])
+    const a = bubbleFor(state, 'a')
+    const b = bubbleFor(state, 'b')
+    const c = bubbleFor(state, 'c')
+    const d = bubbleFor(state, 'd')
+    merge(state, a.id, b.id)
+    merge(state, c.id, d.id)
+    const groups = state.bubbles.filter((bubble) => bubble.wordIds.length === 2)
+    groups[0].label = 'First'
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null))
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.5,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      endpoint: 'https://example.test/20x20-stats',
+    })
+    analytics.recordCategoryName('category')
+
+    // Two groups merging always pings, which reports and clears the names.
+    analytics.recordMerge(2, 2)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.categoryNames).toEqual({ category: 'First' })
+    expect(analytics.stats().changedCategoryIds).toEqual([])
   })
 })

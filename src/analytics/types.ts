@@ -40,6 +40,11 @@ export interface AnalyticsStats {
   wikipediaLookups: number
   /** Times the player changed a group's colour. */
   colorChanges: number
+  /**
+   * Category ids whose custom names changed since the last ping. Only these are
+   * reported, so the payload stays small.
+   */
+  changedCategoryIds: string[]
   /** The three most recent committed searches, newest first. */
   recentSearches: string[]
   /**
@@ -69,6 +74,13 @@ export interface AnalyticsPayload {
   wikipediaLookups: number
   /** Times the player changed a group's colour. */
   colorChanges: number
+  /**
+   * Custom names currently applied to the groups of each changed category,
+   * keyed by category id. A single named group maps to a string; several
+   * disjoint groups of the same category map to an array. A category whose name
+   * was cleared maps to an empty array.
+   */
+  categoryNames: Record<string, string | string[]>
   recentSearches: string[]
   /** Rejected merges since the last ping, newest first and capped. */
   recentMistakes: MistakePair[]

@@ -59,6 +59,11 @@ export interface Analytics {
   recordPartialSearch(): void
   /** Count a group the player named or renamed in the edit dialog. */
   recordCustomCategoryName(): void
+  /**
+   * Mark a category's custom names as changed, so the next ping reports the
+   * names currently applied to its groups.
+   */
+  recordCategoryName(categoryId: string): void
   /** Count a use of the "center" view control. */
   recordCenterUse(): void
   /** Count a use of the "shuffle" view control. */
@@ -120,6 +125,7 @@ export function buildPayload(
     duckduckgoLookups: stats.duckduckgoLookups,
     wikipediaLookups: stats.wikipediaLookups,
     colorChanges: stats.colorChanges,
+    categoryNames: categoryNamesFor(state, stats.changedCategoryIds),
     recentSearches: [...stats.recentSearches],
     recentMistakes: stats.recentMistakes.map(cloneMistakePair),
     merges: currentMerges(state),
@@ -247,11 +253,21 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     persist()
   }
 
+  const recordCategoryName = (categoryId: string): void => {
+    if (stats.changedCategoryIds.includes(categoryId)) return
+    stats = {
+      ...stats,
+      changedCategoryIds: [...stats.changedCategoryIds, categoryId],
+    }
+    persist()
+  }
+
   const recordMerge = (aWords: number, bWords: number): void => {
     if (!shouldPing(aWords, bWords, random)) return
     const payload = buildPayload(state, stats)
-    // The mistakes just reported are cleared so the next ping starts fresh.
-    stats = { ...stats, recentMistakes: [] }
+    // The mistakes just reported are cleared so the next ping starts fresh, and
+    // the changed category names are cleared so only later changes are re-sent.
+    stats = { ...stats, recentMistakes: [], changedCategoryIds: [] }
     persist()
     void submitAnalytics(payload, fetchImpl, endpoint)
   }
@@ -272,6 +288,7 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     recordDuckDuckGoLookup,
     recordWikipediaLookup,
     recordColorChange,
+    recordCategoryName,
     recordMerge,
     stats: () => ({
       ...stats,
@@ -319,6 +336,32 @@ function cloneMistakePair(pair: MistakePair): MistakePair {
     draggedWords: [...pair.draggedWords],
     targetWords: [...pair.targetWords],
   }
+}
+
+/**
+ * The custom names currently applied to the groups of each of `categoryIds`,
+ * keyed by category id. A category with one named group maps to a string;
+ * several disjoint groups of the same category map to an array of names. A
+ * category with no named groups maps to an empty array, so a cleared name is
+ * reported too.
+ */
+function categoryNamesFor(
+  state: GameState,
+  categoryIds: readonly string[],
+): Record<string, string | string[]> {
+  const result: Record<string, string | string[]> = {}
+
+  for (const categoryId of categoryIds) {
+    const names: string[] = []
+    for (const bubble of state.bubbles) {
+      if (bubble.categoryId !== categoryId) continue
+      if (bubble.label === null) continue
+      if (!names.includes(bubble.label)) names.push(bubble.label)
+    }
+    result[categoryId] = names.length === 1 ? names[0] : names
+  }
+
+  return result
 }
 
 function defaultStorage(): AnalyticsStorage | null {

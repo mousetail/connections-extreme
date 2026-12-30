@@ -31,6 +31,7 @@ export function defaultAnalyticsStats(playerId: string): AnalyticsStats {
     duckduckgoLookups: 0,
     wikipediaLookups: 0,
     colorChanges: 0,
+    changedCategoryIds: [],
     recentSearches: [],
     recentMistakes: [],
   }
@@ -61,6 +62,7 @@ export function loadAnalyticsStats(
       duckduckgoLookups: nonNegativeInteger(parsed.duckduckgoLookups),
       wikipediaLookups: nonNegativeInteger(parsed.wikipediaLookups),
       colorChanges: nonNegativeInteger(parsed.colorChanges),
+      changedCategoryIds: stringArray(parsed.changedCategoryIds),
       recentSearches: stringArray(parsed.recentSearches)
         .map((entry) => truncateUtf8(entry, MAX_RECENT_SEARCH_BYTES))
         .filter((entry) => entry !== '')

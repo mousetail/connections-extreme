@@ -1,6 +1,9 @@
+import {
+  decompressPings,
+  isCompressedMergeNode,
+  type CompressedMergeNode,
+} from '../../src/analytics/mergeCompression.ts'
 import type { MistakePair } from '../../src/analytics/types.ts'
-import { isMergeNode } from '../../src/game/mergeTree.ts'
-import type { MergeNode } from '../../src/game/types.ts'
 import type { Ping } from './types.ts'
 
 export const DEFAULT_BASE_URL = 'https://fractal-hash-backend.mousetail.nl'
@@ -17,23 +20,57 @@ export interface FetchPingsOptions {
 }
 
 interface StatsPage {
-  pings: Ping[]
+  pings: RawPing[]
   hasMore: boolean
   nextCursor: string | null
 }
+
+/**
+ * A ping as parsed from the backend, before its merges are decompressed.
+ *
+ * The merges may be compressed against a previous ping, so they can contain
+ * references (numbers) that `decompressPings` resolves. Each ping carries the
+ * `cursor` the backend stored it at, and a compressed ping names its base with
+ * `mergeBaseCursor`, so the references resolve against the exact base ping.
+ */
+type RawPing = Omit<Ping, 'merges'> & { merges: CompressedMergeNode[][] }
 
 function toNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
-function isMergeGroup(value: unknown): value is MergeNode[] {
-  return Array.isArray(value) && value.every(isMergeNode)
+function isMergeGroup(value: unknown): value is CompressedMergeNode[] {
+  return Array.isArray(value) && value.every(isCompressedMergeNode)
 }
 
 function stringList(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : []
+}
+
+function parseCategoryNames(
+  value: unknown,
+): Record<string, string | string[]> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return {}
+  }
+
+  const result: Record<string, string | string[]> = {}
+  for (const [categoryId, entry] of Object.entries(
+    value as Record<string, unknown>,
+  )) {
+    if (typeof entry === 'string') {
+      const trimmed = entry.trim()
+      if (trimmed !== '') result[categoryId] = trimmed
+    } else if (Array.isArray(entry)) {
+      result[categoryId] = entry
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter((item) => item !== '')
+    }
+  }
+  return result
 }
 
 function parseMistakePair(value: unknown): MistakePair | null {
@@ -50,7 +87,7 @@ function parseMistakePair(value: unknown): MistakePair | null {
   }
 }
 
-function parsePing(value: unknown): Ping | null {
+function parsePing(value: unknown): RawPing | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
 
@@ -85,12 +122,18 @@ function parsePing(value: unknown): Ping | null {
     duckduckgoLookups: toNumber(record.duckduckgoLookups),
     wikipediaLookups: toNumber(record.wikipediaLookups),
     colorChanges: toNumber(record.colorChanges),
+    categoryNames: parseCategoryNames(record.categoryNames),
     recentSearches,
     recentMistakes,
     merges,
     reportsMistakes,
     receivedAt: typeof record.receivedAt === 'string' ? record.receivedAt : '',
     gitCommit: typeof record.gitCommit === 'string' ? record.gitCommit : undefined,
+    cursor: typeof record.cursor === 'string' ? record.cursor : undefined,
+    mergeBaseCursor:
+      typeof record.mergeBaseCursor === 'string'
+        ? record.mergeBaseCursor
+        : undefined,
   }
 }
 
@@ -104,7 +147,7 @@ function parsePage(data: unknown): StatsPage {
     throw new Error('Unexpected response: "pings" is not an array.')
   }
 
-  const pings: Ping[] = []
+  const pings: RawPing[] = []
   for (const raw of record.pings) {
     const ping = parsePing(raw)
     if (ping !== null) pings.push(ping)
@@ -126,7 +169,7 @@ export async function fetchAllPings(options: FetchPingsOptions): Promise<Ping[]>
   const fetchImpl = options.fetchImpl ?? fetch
   const limit = Math.min(Math.max(Math.trunc(options.limit ?? MAX_LIMIT), 1), MAX_LIMIT)
 
-  const pings: Ping[] = []
+  const pings: RawPing[] = []
   let cursor: string | null = null
 
   for (;;) {
@@ -155,5 +198,5 @@ export async function fetchAllPings(options: FetchPingsOptions): Promise<Ping[]>
     cursor = page.nextCursor
   }
 
-  return pings
+  return decompressPings(pings)
 }

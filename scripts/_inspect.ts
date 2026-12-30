@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
+import { decompressPings } from '../src/analytics/mergeCompression.ts'
 import { collectLeaves } from './analytics/analyze.ts'
 import type { Ping } from './analytics/types.ts'
 
 const data = JSON.parse(readFileSync('/tmp/pings.json', 'utf8'))
-const pings: Ping[] = data.pings ?? data
+const pings = decompressPings((data.pings ?? data) as Ping[])
 
 const byPlayer = new Map<string, Ping[]>()
 for (const p of pings) {

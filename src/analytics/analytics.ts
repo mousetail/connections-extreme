@@ -94,6 +94,7 @@ export function shouldPing(
   random: () => number = Math.random,
 ): boolean {
   if (aWords >= 2 && bWords >= 2) return true
+  if (aWords + bWords >= 19) return true
   return random() < PARTIAL_MERGE_PING_CHANCE
 }
 

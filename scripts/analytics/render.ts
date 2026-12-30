@@ -528,6 +528,37 @@ function renderSearches(analysis: Analysis): string {
 </section>`
 }
 
+function renderCategoryNames(analysis: Analysis): string {
+  const categories = analysis.categoryNames
+  if (categories.length === 0) {
+    return `<section><h2>Category names</h2><p class="empty">No custom names recorded.</p></section>`
+  }
+
+  const rows: string[][] = []
+  for (const category of categories) {
+    for (const entry of category.names) {
+      rows.push([
+        escapeHtml(category.name),
+        escapeHtml(entry.name),
+        integer(entry.players),
+      ])
+    }
+  }
+
+  return `<section>
+  <h2>Category names</h2>
+  <p class="note">Custom names players gave a category's groups, using each player's latest names. A category appears once per distinct name; players who named several of its groups contribute to each.</p>
+  ${table(
+    [
+      { label: 'Category' },
+      { label: 'Custom name' },
+      { label: 'Players', numeric: true },
+    ],
+    rows,
+  )}
+</section>`
+}
+
 function renderMistakes(analysis: Analysis): string {
   const mistakes = analysis.mistakes
   if (mistakes.length === 0) {
@@ -792,6 +823,7 @@ export function renderDashboard(analysis: Analysis): string {
     ${renderWords(analysis)}
     ${renderPairs(analysis)}
     ${renderSearches(analysis)}
+    ${renderCategoryNames(analysis)}
     ${renderMistakes(analysis)}
     ${renderPlayers(analysis)}
     ${renderMethodology()}

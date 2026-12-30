@@ -160,11 +160,28 @@ Each ping contains:
   `["Permit", "Visa", ["Passport", "Diploma"]]`. When two groups merge, the
   larger group (by word count) becomes the base and the smaller one is appended
   as a nested list; a single word is appended flat. Ties keep the surviving
-  bubble's group on the left.
+  bubble's group on the left. The lists are compressed against the player's
+  previous ping (see below).
 - the git commit the client was built from (`gitCommit`), so a ping can be traced
   back to the exact categories in that revision. Vite injects it at build time
   (`define` in `vite.config.js`); it is `<commit>-dirty` for an uncommitted build
   and `unknown` outside a git checkout.
+
+A player who pings often resends almost the same board, so the merge lists are
+compressed against the player's previous ping. Every *top-level* group of that
+ping is numbered (`0` is the first group, `1` the second, and so on), and a
+number in the new ping refers to one of those groups and is *splatted*: its
+elements are inserted in place. Sub-groups are never numbered, because groups
+only ever grow by merging, so a previous group always still appears as a
+contiguous block — a reference to its top-level group covers it. An unchanged
+group therefore becomes `[0]`, a group that absorbed a word becomes
+`[0, "Beta"]`, and a group nested inside a new one becomes `[0]` inside a list,
+as in `["Beta", [0]]`. A ping is only compressed against a base the backend is
+known to hold: if a send fails (a 400 or any other error), the next ping is sent
+uncompressed so the backend can rebuild the table. A compressed ping names its
+base with `mergeBaseCursor` (the cursor the backend stored that ping at), so the
+dashboard decompresses each ping against the exact ping it names — two tabs
+sharing a player id cannot corrupt the board.
 
 A ping is sent when two groups merge (always) or when any other merge happens
 (one time in four). The per-game counters are stored under `20by20.analytics`

@@ -2,6 +2,7 @@ import type { CategoryConfig } from '../../src/data/schema.ts'
 import type { MergeNode } from '../../src/game/types.ts'
 import type {
   Analysis,
+  CategoryNameStat,
   CategoryStat,
   MistakeStat,
   Overview,
@@ -155,6 +156,12 @@ function isLaterPing(candidate: Ping, current: Ping): boolean {
   const currentTime = Date.parse(current.receivedAt)
   if (Number.isNaN(candidateTime) || Number.isNaN(currentTime)) return true
   return candidateTime >= currentTime
+}
+
+/** A ping's received time as a sortable number; unparseable dates sort first. */
+function pingTime(receivedAt: string): number {
+  const time = Date.parse(receivedAt)
+  return Number.isNaN(time) ? 0 : time
 }
 
 interface WordAccum {
@@ -683,6 +690,60 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
   })
   versions.sort((a, b) => b.pings - a.pings || a.commit.localeCompare(b.commit))
 
+  // Custom names are reported only when they change, so reconstruct each
+  // player's current names per category by merging their pings in receivedAt
+  // order (a later ping overrides an earlier one).
+  const playerCategoryNames = new Map<string, Map<string, string[]>>()
+  const orderedPings = [...pings].sort(
+    (a, b) => pingTime(a.receivedAt) - pingTime(b.receivedAt),
+  )
+  for (const ping of orderedPings) {
+    const entries = Object.entries(ping.categoryNames)
+    if (entries.length === 0) continue
+
+    let perPlayer = playerCategoryNames.get(ping.playerId)
+    if (perPlayer === undefined) {
+      perPlayer = new Map()
+      playerCategoryNames.set(ping.playerId, perPlayer)
+    }
+    for (const [categoryId, value] of entries) {
+      perPlayer.set(categoryId, typeof value === 'string' ? [value] : value)
+    }
+  }
+
+  // categoryId -> custom name -> distinct players who chose it.
+  const categoryNamePlayers = new Map<string, Map<string, Set<string>>>()
+  for (const [playerId, perPlayer] of playerCategoryNames) {
+    for (const [categoryId, names] of perPlayer) {
+      for (const name of names) {
+        let nameMap = categoryNamePlayers.get(categoryId)
+        if (nameMap === undefined) {
+          nameMap = new Map()
+          categoryNamePlayers.set(categoryId, nameMap)
+        }
+        addToSet(nameMap, name, playerId)
+      }
+    }
+  }
+
+  const categoryNameStats: CategoryNameStat[] = []
+  for (const category of enabled) {
+    const nameMap = categoryNamePlayers.get(category.id)
+    if (nameMap === undefined) continue
+
+    const names = [...nameMap.entries()]
+      .map(([name, players]) => ({ name, players: players.size }))
+      .sort((a, b) => b.players - a.players || a.name.localeCompare(b.name))
+    if (names.length === 0) continue
+
+    categoryNameStats.push({ id: category.id, name: category.name, names })
+  }
+  const namedPlayers = (stat: CategoryNameStat): number =>
+    stat.names.reduce((sum, entry) => sum + entry.players, 0)
+  categoryNameStats.sort(
+    (a, b) => namedPlayers(b) - namedPlayers(a) || a.name.localeCompare(b.name),
+  )
+
   const sortPairs = (map: Map<string, PairStat>): PairStat[] =>
     [...map.values()].sort(
       (a, b) => b.players - a.players || a.a.localeCompare(b.a) || a.b.localeCompare(b.b),
@@ -698,6 +759,7 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       independentMerges: sortPairs(independentMerges),
     },
     searches: searchStats,
+    categoryNames: categoryNameStats,
     mistakes,
     players,
     versions,

@@ -27,6 +27,13 @@ export interface Ping {
   wikipediaLookups: number
   /** Times the player changed a group's colour. */
   colorChanges: number
+  /**
+   * Custom names currently applied to each changed category's groups, keyed by
+   * category id. A single named group is a string; several disjoint groups of
+   * the same category are an array. Only categories changed since the player's
+   * previous ping are present.
+   */
+  categoryNames: Record<string, string | string[]>
   recentSearches: string[]
   /**
    * Rejected merges the client had not reported yet when it sent this ping,
@@ -34,7 +41,11 @@ export interface Ping {
    * window since the player's previous ping, not a cumulative total.
    */
   recentMistakes: MistakePair[]
-  /** Every group of 2+ words on the board when the ping was sent. */
+  /**
+   * Every group of 2+ words on the board when the ping was sent. The client may
+   * have compressed these against its previous ping; `fetchAllPings` expands
+   * them again before analysis, so this is always the full board.
+   */
   merges: MergeNode[][]
   /**
    * Whether the client reported the `recentMistakes` field at all. Newer
@@ -46,6 +57,19 @@ export interface Ping {
   receivedAt: string
   /** Git commit the client was built from, when it reported one. */
   gitCommit?: string
+  /**
+   * The cursor the backend stored this ping at: the start byte offset of its
+   * line. Used to resolve another ping's `mergeBaseCursor`. Absent on pings
+   * stored before the backend reported cursors.
+   */
+  cursor?: string
+  /**
+   * The cursor of the ping this ping's `merges` were compressed against, when
+   * the client compressed them. Resolved against `cursor` so two tabs sharing a
+   * player id do not corrupt the board. Absent when the merges were sent in
+   * full.
+   */
+  mergeBaseCursor?: string
 }
 
 export interface Overview {
@@ -187,6 +211,14 @@ export interface SearchStat {
   occurrences: number
 }
 
+/** A custom name players gave a category's groups. */
+export interface CategoryNameStat {
+  id: string
+  name: string
+  /** Distinct custom names players gave this category, most popular first. */
+  names: { name: string; players: number }[]
+}
+
 /**
  * A pair of categories that players tried to merge. The two categories are
  * unordered: a mistake is the same confusion whichever bubble was dragged.
@@ -244,6 +276,8 @@ export interface Analysis {
     independentMerges: PairStat[]
   }
   searches: SearchStat[]
+  /** Custom names players gave each category, most named first. */
+  categoryNames: CategoryNameStat[]
   /** Category pairs that players tried to merge, most confused first. */
   mistakes: MistakeStat[]
   players: PlayerStat[]

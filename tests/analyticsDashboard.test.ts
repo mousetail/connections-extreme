@@ -616,6 +616,60 @@ describe('fetchAllPings', () => {
     expect(pings[0].gitCommit).toBe('abc123')
   })
 
+  it('decompresses merges against the ping named by mergeBaseCursor', async () => {
+    const fetchImpl = (async () =>
+      jsonResponse({
+        pings: [
+          { playerId: 'p', cursor: '0', merges: [['Alpha'], ['Beta']] },
+          { playerId: 'p', cursor: '100', mergeBaseCursor: '0', merges: [[0, 1]] },
+        ],
+        has_more: false,
+      })) as typeof fetch
+
+    const pings = await fetchAllPings({ token: 't', fetchImpl })
+    expect(pings[0].merges).toEqual([['Alpha'], ['Beta']])
+    expect(pings[1].merges).toEqual([['Alpha', 'Beta']])
+  })
+
+  it('resolves the base by cursor, not by player id, when tabs share an id', async () => {
+    const fetchImpl = (async () =>
+      jsonResponse({
+        pings: [
+          // Tab A's first ping.
+          { playerId: 'p', cursor: '0', merges: [['Alpha']] },
+          // Tab B's ping, interleaved under the same player id.
+          { playerId: 'p', cursor: '100', merges: [['Beta']] },
+          // Tab A again, compressed against its own previous ping (cursor 0),
+          // not against tab B's ping (the previous ping by player id).
+          {
+            playerId: 'p',
+            cursor: '200',
+            mergeBaseCursor: '0',
+            merges: [[0, 'Gamma']],
+          },
+        ],
+        has_more: false,
+      })) as typeof fetch
+
+    const pings = await fetchAllPings({ token: 't', fetchImpl })
+    expect(pings[2].merges).toEqual([['Alpha', 'Gamma']])
+  })
+
+  it('preserves the ping cursor and mergeBaseCursor', async () => {
+    const fetchImpl = (async () =>
+      jsonResponse({
+        pings: [
+          { playerId: 'p', cursor: '7', merges: [['Alpha']] },
+          { playerId: 'p', cursor: '42', mergeBaseCursor: '7', merges: [[0]] },
+        ],
+        has_more: false,
+      })) as typeof fetch
+
+    const pings = await fetchAllPings({ token: 't', fetchImpl })
+    expect(pings[1].cursor).toBe('42')
+    expect(pings[1].mergeBaseCursor).toBe('7')
+  })
+
   it('throws a descriptive error on a failed request', async () => {
     const fetchImpl = (async () => new Response('Unauthorized', { status: 401 })) as typeof fetch
     await expect(fetchAllPings({ token: 'bad', fetchImpl })).rejects.toThrow(/401/)

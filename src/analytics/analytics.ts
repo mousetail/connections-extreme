@@ -1,6 +1,7 @@
 import { currentMerges } from '../game/mergeTree.ts'
 import { normalizeSearchText } from '../game/search.ts'
-import type { Bubble, GameState } from '../game/types.ts'
+import type { Bubble, GameState, MergeNode } from '../game/types.ts'
+import { compressMerges } from './mergeCompression.ts'
 import { loadPlayerId, type PlayerIdStorage } from './playerId.ts'
 import {
   defaultAnalyticsStats,
@@ -108,11 +109,35 @@ export function analyticsEndpoint(
   return `${base}${ANALYTICS_PATH}`
 }
 
-/** Build the ping body from the current game and counters. */
+/**
+ * The previous ping a compressed payload refers back to.
+ *
+ * `cursor` is the position the backend stored that ping at. Reporting it lets
+ * the dashboard resolve the references against the exact ping, not merely the
+ * latest ping from the same player id (which may belong to another tab).
+ */
+export interface MergeBase {
+  /** The groups of the previous ping. */
+  merges: MergeNode[][]
+  /** The cursor the backend stored that ping at. */
+  cursor: string
+}
+
+/**
+ * Build the ping body from the current game and counters.
+ *
+ * When `base` is given, the merges are compressed against it (the groups of the
+ * player's previous ping) so repeated boards do not resend every word, and the
+ * payload carries `mergeBaseCursor` so the backend can identify that ping. Pass
+ * `null` to send the full merges, which is what a ping after a failed send must
+ * do so the backend can rebuild the reference table.
+ */
 export function buildPayload(
   state: GameState,
   stats: AnalyticsStats,
+  base: MergeBase | null = null,
 ): AnalyticsPayload {
+  const merges = currentMerges(state)
   return {
     playerId: stats.playerId,
     mistakes: state.mistakes,
@@ -128,7 +153,9 @@ export function buildPayload(
     categoryNames: categoryNamesFor(state, stats.changedCategoryIds),
     recentSearches: [...stats.recentSearches],
     recentMistakes: stats.recentMistakes.map(cloneMistakePair),
-    merges: currentMerges(state),
+    merges:
+      base === null ? merges : compressMerges(merges, base.merges),
+    ...(base === null ? {} : { mergeBaseCursor: base.cursor }),
     gitCommit: GIT_COMMIT,
   }
 }
@@ -143,12 +170,22 @@ export function buildPayload(
  */
 export type AnalyticsOutcome = 'ok' | 'rejected' | 'error'
 
+/** The result of a ping: how it ended, and where the backend stored it. */
+export interface AnalyticsResult {
+  outcome: AnalyticsOutcome
+  /**
+   * The cursor the backend stored the ping at, when it reported one. `null`
+   * when the ping failed or the backend did not return a cursor.
+   */
+  cursor: string | null
+}
+
 /** Send a ping. Analytics are best-effort and never throw. */
 export async function submitAnalytics(
   payload: AnalyticsPayload,
   fetchImpl: typeof fetch = globalThis.fetch,
   endpoint: string = analyticsEndpoint(),
-): Promise<AnalyticsOutcome> {
+): Promise<AnalyticsResult> {
   try {
     const response = await fetchImpl(endpoint, {
       method: 'POST',
@@ -156,12 +193,31 @@ export async function submitAnalytics(
       body: JSON.stringify(payload),
       keepalive: true,
     })
-    if (response.ok) return 'ok'
-    return response.status === 400 ? 'rejected' : 'error'
+    if (!response.ok) {
+      return {
+        outcome: response.status === 400 ? 'rejected' : 'error',
+        cursor: null,
+      }
+    }
+    return { outcome: 'ok', cursor: await readCursor(response) }
   } catch {
     // Offline, blocked by an extension, or the backend is down: ignore.
-    return 'error'
+    return { outcome: 'error', cursor: null }
   }
+}
+
+/** The `cursor` field of a submit response, or `null` when it is absent. */
+async function readCursor(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.json()
+    if (typeof body === 'object' && body !== null) {
+      const cursor = (body as Record<string, unknown>).cursor
+      if (typeof cursor === 'string' && cursor !== '') return cursor
+    }
+  } catch {
+    // A missing or non-JSON body simply means no cursor was reported.
+  }
+  return null
 }
 
 /** Create the analytics recorder for a game. */
@@ -182,6 +238,18 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     : loadAnalyticsStats(playerId, storage)
 
   const persist = (): void => saveAnalyticsStats(stats, storage)
+
+  // Merge compression state. `lastBase` is the previous ping the next one may
+  // refer back to (its full board plus the cursor the backend stored it at),
+  // and `lastOutcome` records whether the backend accepted it. A ping is only
+  // compressed against a base the backend is known to hold *and* whose cursor
+  // is known, so a failed send — or a backend that does not report a cursor —
+  // forces the next ping to be sent uncompressed. Sends are serialised so the
+  // outcome of one ping is known before the next is built.
+  let lastBase: MergeBase | null = null
+  let lastOutcome: AnalyticsOutcome | null = null
+  let pendingPing = false
+  let sending = false
 
   const recordDragWithoutMerge = (): void => {
     stats = { ...stats, dragsWithoutMerge: stats.dragsWithoutMerge + 1 }
@@ -262,14 +330,39 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     persist()
   }
 
+  const flush = async (): Promise<void> => {
+    if (sending) return
+    sending = true
+    try {
+      while (pendingPing) {
+        pendingPing = false
+        const merges = currentMerges(state)
+        const base = lastOutcome === 'ok' ? lastBase : null
+        const payload = buildPayload(state, stats, base)
+        // The mistakes just reported are cleared so the next ping starts fresh,
+        // and the changed category names are cleared so only later changes are
+        // re-sent.
+        stats = { ...stats, recentMistakes: [], changedCategoryIds: [] }
+        persist()
+        const result = await submitAnalytics(payload, fetchImpl, endpoint)
+        lastOutcome = result.outcome
+        // Only a ping the backend accepted *and* located can be a base: without
+        // its cursor the next ping could not name it, and another tab might
+        // have written in between.
+        lastBase =
+          result.outcome === 'ok' && result.cursor !== null
+            ? { merges, cursor: result.cursor }
+            : null
+      }
+    } finally {
+      sending = false
+    }
+  }
+
   const recordMerge = (aWords: number, bWords: number): void => {
     if (!shouldPing(aWords, bWords, random)) return
-    const payload = buildPayload(state, stats)
-    // The mistakes just reported are cleared so the next ping starts fresh, and
-    // the changed category names are cleared so only later changes are re-sent.
-    stats = { ...stats, recentMistakes: [], changedCategoryIds: [] }
-    persist()
-    void submitAnalytics(payload, fetchImpl, endpoint)
+    pendingPing = true
+    void flush()
   }
 
   const resetCounters = (): void => {

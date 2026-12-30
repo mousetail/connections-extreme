@@ -11,6 +11,10 @@ import {
 } from '../src/analytics/analytics.ts'
 import { generatePlayerId, loadPlayerId, PLAYER_ID_KEY } from '../src/analytics/playerId.ts'
 import {
+  decompressMerges,
+  decompressPings,
+} from '../src/analytics/mergeCompression.ts'
+import {
   ANALYTICS_STATS_KEY,
   loadAnalyticsStats,
   MAX_RECENT_SEARCH_BYTES,
@@ -216,6 +220,27 @@ describe('buildPayload', () => {
       gitCommit: GIT_COMMIT,
     })
   })
+
+  it('compresses merges against the given base', () => {
+    const state = makeState(['a', 'b', 'c', 'd'])
+    const a = bubbleFor(state, 'a')
+    const b = bubbleFor(state, 'b')
+    const c = bubbleFor(state, 'c')
+    const d = bubbleFor(state, 'd')
+    merge(state, a.id, b.id)
+    merge(state, c.id, d.id)
+
+    const payload = buildPayload(state, stats(), {
+      merges: [
+        ['a', 'b'],
+        ['c', 'd'],
+      ],
+      cursor: '42',
+    })
+
+    expect(payload.merges).toEqual([[0], [1]])
+    expect(payload.mergeBaseCursor).toBe('42')
+  })
 })
 
 describe('GIT_COMMIT', () => {
@@ -247,13 +272,13 @@ describe('submitAnalytics', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }))
     const payload = buildPayload(makeState(['a']), stats())
 
-    const outcome = await submitAnalytics(
+    const result = await submitAnalytics(
       payload,
       fetchMock as unknown as typeof fetch,
       'https://example.test/20x20-stats',
     )
 
-    expect(outcome).toBe('ok')
+    expect(result).toEqual({ outcome: 'ok', cursor: null })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('https://example.test/20x20-stats')
@@ -262,23 +287,39 @@ describe('submitAnalytics', () => {
     expect(JSON.parse(init.body)).toEqual(payload)
   })
 
+  it('reads the cursor the backend stored the ping at', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ cursor: '1234', receivedAt: 'x' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+
+    const result = await submitAnalytics(
+      buildPayload(makeState(['a']), stats()),
+      fetchMock as unknown as typeof fetch,
+    )
+
+    expect(result).toEqual({ outcome: 'ok', cursor: '1234' })
+  })
+
   it('reports a 400 as rejected and other failures as errors', async () => {
     const payload = buildPayload(makeState(['a']), stats())
 
     const badRequest = vi.fn().mockResolvedValue(new Response(null, { status: 400 }))
     await expect(
       submitAnalytics(payload, badRequest as unknown as typeof fetch),
-    ).resolves.toBe('rejected')
+    ).resolves.toEqual({ outcome: 'rejected', cursor: null })
 
     const serverError = vi.fn().mockResolvedValue(new Response(null, { status: 500 }))
     await expect(
       submitAnalytics(payload, serverError as unknown as typeof fetch),
-    ).resolves.toBe('error')
+    ).resolves.toEqual({ outcome: 'error', cursor: null })
 
     const failing = vi.fn().mockRejectedValue(new Error('offline'))
     await expect(
       submitAnalytics(payload, failing as unknown as typeof fetch),
-    ).resolves.toBe('error')
+    ).resolves.toEqual({ outcome: 'error', cursor: null })
   })
 })
 
@@ -789,5 +830,150 @@ describe('recordCategoryName', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.categoryNames).toEqual({ category: 'First' })
     expect(analytics.stats().changedCategoryIds).toEqual([])
+  })
+})
+
+describe('merge compression', () => {
+  function hasReference(node: unknown): boolean {
+    if (typeof node === 'number') return true
+    if (!Array.isArray(node)) return false
+    return node.some(hasReference)
+  }
+
+  function okResponse(cursor: string): Response {
+    return new Response(JSON.stringify({ cursor }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  function twoGroupState(): GameState {
+    const state = makeState(['a', 'b', 'c', 'd'])
+    const a = bubbleFor(state, 'a')
+    const b = bubbleFor(state, 'b')
+    const c = bubbleFor(state, 'c')
+    const d = bubbleFor(state, 'd')
+    merge(state, a.id, b.id)
+    merge(state, c.id, d.id)
+    return state
+  }
+
+  function mergeTheTwoGroups(state: GameState): void {
+    const groups = state.bubbles.filter((bubble) => bubble.wordIds.length === 2)
+    merge(state, groups[0].id, groups[1].id)
+  }
+
+  function recorder(state: GameState, fetchMock: ReturnType<typeof vi.fn>) {
+    return createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.99,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      endpoint: 'https://example.test/20x20-stats',
+    })
+  }
+
+  it('compresses a ping against the previous one and names its cursor', async () => {
+    const state = twoGroupState()
+    const fetchMock = vi.fn().mockResolvedValue(okResponse('100'))
+    const analytics = recorder(state, fetchMock)
+
+    analytics.recordMerge(2, 2)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    mergeTheTwoGroups(state)
+    analytics.recordMerge(2, 2)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    const first = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+
+    // The first ping has no base, so it is sent in full and names no base.
+    expect(hasReference(first.merges)).toBe(false)
+    expect(first.mergeBaseCursor).toBeUndefined()
+    // The second refers back to the first, names its cursor, and expands to the
+    // current board.
+    expect(hasReference(second.merges)).toBe(true)
+    expect(second.mergeBaseCursor).toBe('100')
+    expect(decompressMerges(second.merges, first.merges)).toEqual(
+      currentMerges(state),
+    )
+  })
+
+  it('sends the next ping uncompressed after a failed send', async () => {
+    const state = twoGroupState()
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 400 }))
+      .mockResolvedValue(okResponse('200'))
+    const analytics = recorder(state, fetchMock)
+
+    analytics.recordMerge(2, 2)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    mergeTheTwoGroups(state)
+    analytics.recordMerge(2, 2)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(hasReference(second.merges)).toBe(false)
+    expect(second.mergeBaseCursor).toBeUndefined()
+    expect(second.merges).toEqual(currentMerges(state))
+  })
+
+  it('does not compress when the backend reports no cursor', async () => {
+    const state = twoGroupState()
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null))
+    const analytics = recorder(state, fetchMock)
+
+    analytics.recordMerge(2, 2)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    mergeTheTwoGroups(state)
+    analytics.recordMerge(2, 2)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+    expect(hasReference(second.merges)).toBe(false)
+    expect(second.mergeBaseCursor).toBeUndefined()
+  })
+
+  it('numbers only top-level groups, so a sub-group cannot shift a later one', async () => {
+    // A board with a group that has a sub-group plus a second top-level group.
+    const state = makeState(['a', 'b', 'c', 'd', 'e', 'f'])
+    merge(state, bubbleFor(state, 'a').id, bubbleFor(state, 'b').id)
+    merge(state, bubbleFor(state, 'c').id, bubbleFor(state, 'd').id)
+    merge(state, bubbleFor(state, 'a').id, bubbleFor(state, 'c').id)
+    merge(state, bubbleFor(state, 'e').id, bubbleFor(state, 'f').id)
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okResponse('100'))
+      .mockResolvedValueOnce(okResponse('200'))
+    const analytics = recorder(state, fetchMock)
+
+    analytics.recordMerge(2, 2)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    merge(state, bubbleFor(state, 'a').id, bubbleFor(state, 'e').id)
+    analytics.recordMerge(2, 2)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    const first = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+
+    expect(hasReference(second.merges)).toBe(true)
+    // Decompressing through the real path must restore the exact board.
+    const pings = [
+      { playerId: first.playerId, cursor: '100', merges: first.merges },
+      {
+        playerId: second.playerId,
+        cursor: '200',
+        mergeBaseCursor: second.mergeBaseCursor,
+        merges: second.merges,
+      },
+    ]
+    expect(decompressPings(pings)[1].merges).toEqual(currentMerges(state))
   })
 })

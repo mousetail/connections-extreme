@@ -1,4 +1,4 @@
-import type { MergeNode } from '../game/types.ts'
+import type { CompressedMergeNode } from './mergeCompression.ts'
 
 /**
  * A rejected merge: the player tried to combine two bubbles from different
@@ -84,8 +84,21 @@ export interface AnalyticsPayload {
   recentSearches: string[]
   /** Rejected merges since the last ping, newest first and capped. */
   recentMistakes: MistakePair[]
-  /** Every group of 2+ words, as nested merge lists. */
-  merges: MergeNode[][]
+  /**
+   * Every group of 2+ words, as nested merge lists. Compressed against the
+   * player's previous ping when possible: a number refers to a group of that
+   * ping and is splatted back on read (see `mergeCompression.ts`). Sent
+   * uncompressed after a failed ping so the backend can rebuild the table.
+   */
+  merges: CompressedMergeNode[][]
+  /**
+   * The cursor the backend stored the ping these merges are compressed against
+   * at, when known. Lets the dashboard pick the exact base ping even when the
+   * same player id is active in several tabs, where "the previous ping by
+   * player id" could belong to another tab. Absent when the merges are sent
+   * uncompressed.
+   */
+  mergeBaseCursor?: string
   /** Git commit the client was built from, to correlate config versions. */
   gitCommit: string
 }

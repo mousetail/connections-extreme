@@ -2,6 +2,7 @@ import './style.css'
 import { createAnalytics } from './analytics/analytics.ts'
 import { loadCategories } from './data/load.ts'
 import { validateCategories } from './data/validate.ts'
+import { recordCategoryCompletions } from './game/completion.ts'
 import { createGame } from './game/createGame.ts'
 import { INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM } from './game/constants.ts'
 import { shuffleBubbles } from './game/layout.ts'
@@ -24,6 +25,7 @@ import { createConfirmDialog } from './ui/confirmDialog.ts'
 import { formatErrorDetail, showFatalError } from './ui/fatalError.ts'
 import { createHud } from './ui/hud.ts'
 import { createSearch, type Search } from './ui/search.ts'
+import { createWinScreen, type WinScreen } from './ui/winScreen.ts'
 import { createWordDialog } from './ui/wordDialog.ts'
 import { startUpdateChecker } from './update/updateCheck.ts'
 
@@ -87,6 +89,34 @@ const bootstrap = (): void => {
   app.append(canvas)
 
   const renderer = new Renderer(canvas, state, camera, world)
+
+  const requestNewGame = (): void => {
+    const dialog = createConfirmDialog({
+      title: 'New game',
+      message: 'Are you sure? All your progress will be erased.',
+      confirmLabel: 'New game',
+      onConfirm: () => {
+        clearSave()
+        window.location.reload()
+      },
+    })
+
+    app.append(dialog.element)
+    dialog.focus()
+  }
+
+  let winScreen: WinScreen | null = null
+  const showWinScreen = (): void => {
+    if (winScreen !== null) return
+
+    winScreen = createWinScreen({
+      state,
+      stats: analytics.stats(),
+      onNewGame: requestNewGame,
+    })
+    app.append(winScreen.element)
+    winScreen.focus()
+  }
 
   let search: Search | null = null
   let activeDialog: { bubble: Bubble; box: HTMLElement } | null = null
@@ -209,9 +239,12 @@ const bootstrap = (): void => {
 
       if (result.kind === 'merged') {
         saves.markDirty()
-        analytics.recordMerge(draggedWords, targetWords)
+        // Record the completion before pinging analytics so this ping carries
+        // the new timeline entry.
+        const completed = recordCategoryCompletions(state)
+        analytics.recordMerge(draggedWords, targetWords, completed.length > 0)
         world.onMerge(result.bubble.id)
-        checkWin(state)
+        if (checkWin(state)) showWinScreen()
       } else if (result.kind === 'rejected') {
         saves.markDirty()
         analytics.recordDragWithoutMerge()
@@ -246,20 +279,7 @@ const bootstrap = (): void => {
       saves.save(state)
       analytics.recordShuffleUse()
     },
-    onNewGame: () => {
-      const dialog = createConfirmDialog({
-        title: 'New game',
-        message: 'Are you sure? All your progress will be erased.',
-        confirmLabel: 'New game',
-        onConfirm: () => {
-          clearSave()
-          window.location.reload()
-        },
-      })
-
-      app.append(dialog.element)
-      dialog.focus()
-    },
+    onNewGame: requestNewGame,
   })
 
   search = createSearch({
@@ -272,6 +292,15 @@ const bootstrap = (): void => {
   hud.bar.append(search.element)
   hud.element.append(search.overlay)
   app.append(hud.element)
+
+  // A restored save may already be complete (or won): show the results once.
+  if (getProgress(state).complete) {
+    if (checkWin(state)) {
+      saves.markDirty()
+      saves.save(state)
+    }
+    showWinScreen()
+  }
 
   // A newer build may be deployed while this tab stays open. Poll the deployed
   // commit and offer a reload once it no longer matches this build.
@@ -292,6 +321,43 @@ const bootstrap = (): void => {
   })
 
   if (import.meta.env.DEV) {
+    /**
+     * Complete every category so the victory screen appears during testing.
+     *
+     * Merges the bubbles in each category using the normal merge rules, then
+     * resolves physics, refreshes the search index, and saves the board. Returns
+     * `true` when this call triggered the win transition.
+     */
+    const win = (): boolean => {
+      let changed = false
+
+      for (const category of state.enabledCategories) {
+        const bubbles = state.bubbles.filter(
+          (bubble) => bubble.categoryId === category.id,
+        )
+        const [target, ...rest] = bubbles
+        if (target === undefined) continue
+
+        for (const other of rest) {
+          if (tryMerge(state, target.id, other.id).kind === 'merged') {
+            changed = true
+          }
+        }
+        recordCategoryCompletions(state)
+      }
+
+      const won = checkWin(state)
+
+      if (changed) {
+        world.resolve()
+        search?.refresh()
+      }
+
+      saves.save(state, { force: true })
+      if (getProgress(state).complete) showWinScreen()
+      return won
+    }
+
     Object.assign(window, {
       game20x20: {
         state,
@@ -302,6 +368,7 @@ const bootstrap = (): void => {
         search,
         analytics,
         save: () => saves.save(state, { force: true }),
+        win,
       },
     })
 

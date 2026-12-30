@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { CategoryConfig } from '../src/data/schema.ts'
 import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
+import {
+  latestCompletionMerges,
+  recordCategoryCompletions,
+  totalMergeCount,
+} from '../src/game/completion.ts'
 import { createGame } from '../src/game/createGame.ts'
 import { tryMerge } from '../src/game/merge.ts'
 import { categoryProgress, getProgress } from '../src/game/progress.ts'
@@ -142,6 +147,35 @@ describe('getProgress', () => {
       complete: true,
     })
     expect(categoryProgress(state, 'category-1').complete).toBe(false)
+  })
+})
+
+describe('recordCategoryCompletions', () => {
+  it('records the merge count when a category first becomes complete', () => {
+    const state = createGame({ categories: makeCategories(2, 2), seed: 1 })
+    const [first, second] = bubblesOf(state, 'category-0')
+
+    tryMerge(state, first.id, second.id)
+    state.mistakes = 3
+
+    expect(recordCategoryCompletions(state)).toEqual(['category-0'])
+    expect(state.categoryCompletionMerges).toEqual({ 'category-0': 4 })
+
+    state.mistakes = 10
+    expect(recordCategoryCompletions(state)).toEqual([])
+    expect(state.categoryCompletionMerges['category-0']).toBe(4)
+    expect(latestCompletionMerges(state)).toBe(4)
+  })
+
+  it('counts successful merges and mistakes in the merge total', () => {
+    const state = createGame({ categories: makeCategories(1, 3), seed: 1 })
+    const [first, second] = bubblesOf(state, 'category-0')
+
+    tryMerge(state, first.id, second.id)
+    state.mistakes = 2
+
+    expect(totalMergeCount(state)).toBe(3)
+    expect(latestCompletionMerges(state)).toBeNull()
   })
 })
 

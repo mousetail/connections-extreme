@@ -75,8 +75,17 @@ export interface Analytics {
   recordWikipediaLookup(): void
   /** Count a change of a group's colour. */
   recordColorChange(): void
-  /** Decide whether to ping after a merge and send the payload. */
-  recordMerge(aWords: number, bWords: number): void
+  /**
+   * Decide whether to ping after a merge and send the payload.
+   *
+   * Pass `categoryCompleted = true` when this merge completed a category; that
+   * always pings so the backend can infer when each category was finished.
+   */
+  recordMerge(
+    aWords: number,
+    bWords: number,
+    categoryCompleted?: boolean,
+  ): void
   /** A snapshot of the current counters. */
   stats(): AnalyticsStats
   /** Reset the counters, keeping the player id. */
@@ -86,28 +95,37 @@ export interface Analytics {
 /**
  * Whether a merge should send an analytics ping.
  *
- * Group + group always pings; every other combination pings one time in four.
+ * A merge that completes a category always pings so the backend can infer the
+ * completion point; group + group always pings; every other combination pings
+ * one time in four.
  */
 export function shouldPing(
   aWords: number,
   bWords: number,
   random: () => number = Math.random,
+  categoryCompleted = false,
 ): boolean {
+  if (categoryCompleted) return true
   if (aWords >= 2 && bWords >= 2) return true
   if (aWords + bWords >= 19) return true
   return random() < PARTIAL_MERGE_PING_CHANCE
+}
+
+/** The backend origin for the current host. */
+export function analyticsBaseUrl(
+  location: { hostname: string } | undefined = globalThis.location,
+): string {
+  const hostname = location?.hostname ?? ''
+  return hostname === 'localhost' || hostname === '127.0.0.1'
+    ? LOCAL_BASE_URL
+    : PRODUCTION_BASE_URL
 }
 
 /** The analytics endpoint for the current host. */
 export function analyticsEndpoint(
   location: { hostname: string } | undefined = globalThis.location,
 ): string {
-  const hostname = location?.hostname ?? ''
-  const base =
-    hostname === 'localhost' || hostname === '127.0.0.1'
-      ? LOCAL_BASE_URL
-      : PRODUCTION_BASE_URL
-  return `${base}${ANALYTICS_PATH}`
+  return `${analyticsBaseUrl(location)}${ANALYTICS_PATH}`
 }
 
 /**
@@ -360,8 +378,12 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     }
   }
 
-  const recordMerge = (aWords: number, bWords: number): void => {
-    if (!shouldPing(aWords, bWords, random)) return
+  const recordMerge = (
+    aWords: number,
+    bWords: number,
+    categoryCompleted = false,
+  ): void => {
+    if (!shouldPing(aWords, bWords, random, categoryCompleted)) return
     pendingPing = true
     void flush()
   }

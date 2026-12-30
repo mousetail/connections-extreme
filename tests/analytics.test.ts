@@ -186,6 +186,11 @@ describe('shouldPing', () => {
     expect(shouldPing(1, 3, () => 0.1)).toBe(true)
     expect(shouldPing(3, 1, () => 0.9)).toBe(false)
   })
+
+  it('always pings when a merge completes a category', () => {
+    expect(shouldPing(1, 1, () => 0.99, true)).toBe(true)
+    expect(shouldPing(1, 1, () => 0.99, false)).toBe(false)
+  })
 })
 
 describe('buildPayload', () => {
@@ -220,6 +225,8 @@ describe('buildPayload', () => {
       gitCommit: GIT_COMMIT,
     })
   })
+
+
 
   it('compresses merges against the given base', () => {
     const state = makeState(['a', 'b', 'c', 'd'])
@@ -574,6 +581,23 @@ describe('createAnalytics', () => {
     expect(groups).toEqual(
       [JSON.stringify(['a', 'b']), JSON.stringify(['c', 'd'])].sort(),
     )
+  })
+
+  it('always pings when a merge completes a category', () => {
+    const state = makeState(['a', 'b'])
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null))
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.9,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      endpoint: 'https://example.test/20x20-stats',
+    })
+
+    analytics.recordMerge(1, 1, true)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('only pings one time in four when a single word is involved', () => {

@@ -68,4 +68,11 @@ export interface GameState {
   status: GameStatus
   /** Epoch milliseconds when the game started. */
   startedAt: number
+  /**
+   * Total merge attempts (successful merges plus mistakes) made when each
+   * category was first completed, keyed by category id. Categories that
+   * completed before this field existed, or that are still incomplete, are
+   * absent.
+   */
+  categoryCompletionMerges: Record<string, number>
 }

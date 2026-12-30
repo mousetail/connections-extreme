@@ -16,8 +16,8 @@ export interface Hud {
 /**
  * Minimal HUD for the M3 prototype.
  *
- * M4 will extend this with the full tool bar, dialogs, and win screen. The
- * container ignores pointer events so only the controls block the canvas.
+ * The win screen is a separate overlay managed by the app. The container
+ * ignores pointer events so only the controls block the canvas.
  */
 export function createHud(options: HudOptions): Hud {
   const element = document.createElement('div')
@@ -40,7 +40,6 @@ export function createHud(options: HudOptions): Hud {
       </div>
     </div>
     <div class="hud-hint">Drag to move or merge bubbles, and double click to rename or search</div>
-    <div class="hud-win" hidden>You win!</div>
   `
 
   const mistakes = requireElement<HTMLElement>(element, '[data-stat="mistakes"]')
@@ -51,7 +50,6 @@ export function createHud(options: HudOptions): Hud {
     '[data-stat="categories"]',
   )
   const categoriesValue = requireElement<HTMLElement>(categories, 'strong')
-  const win = requireElement<HTMLElement>(element, '.hud-win')
   const center = requireElement<HTMLButtonElement>(
     element,
     '[data-action="center"]',
@@ -72,7 +70,6 @@ export function createHud(options: HudOptions): Hud {
   let lastMistakes = -1
   let lastCompleted = -1
   let lastTotal = -1
-  let lastComplete = false
 
   return {
     element,
@@ -98,11 +95,6 @@ export function createHud(options: HudOptions): Hud {
         categoriesValue.textContent = `${progress.completedCategories} / ${progress.totalCategories}`
         lastCompleted = progress.completedCategories
         lastTotal = progress.totalCategories
-      }
-
-      if (progress.complete !== lastComplete) {
-        win.hidden = !progress.complete
-        lastComplete = progress.complete
       }
     },
   }

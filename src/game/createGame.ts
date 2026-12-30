@@ -57,6 +57,7 @@ export function createGame(options: CreateGameOptions): GameState {
     enabledCategories,
     status: 'playing',
     startedAt: options.now ?? Date.now(),
+    categoryCompletionMerges: {},
   }
 }
 

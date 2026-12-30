@@ -75,6 +75,7 @@ interface SavedGame {
   mistakes: number
   status: GameStatus
   startedAt: number
+  categoryCompletionMerges?: Record<string, number>
   bubbles: SavedBubble[]
 }
 
@@ -108,6 +109,7 @@ export function saveGame(
     mistakes: state.mistakes,
     status: state.status,
     startedAt: state.startedAt,
+    categoryCompletionMerges: { ...state.categoryCompletionMerges },
     bubbles: state.bubbles.map((bubble) => ({
       id: bubble.id,
       categoryId: bubble.categoryId,
@@ -259,7 +261,29 @@ function restoreGame(
     enabledCategories,
     status: parsed.status,
     startedAt: parsed.startedAt,
+    categoryCompletionMerges: restoreCompletionMerges(
+      parsed.categoryCompletionMerges,
+    ),
   }
+}
+
+/**
+ * Restore category completion merge counts, ignoring malformed entries.
+ *
+ * This metadata only powers the win screen, so a bad value must never reject
+ * an otherwise valid save. Saves made before this field existed start empty.
+ */
+function restoreCompletionMerges(value: unknown): Record<string, number> {
+  if (!isRecord(value)) return {}
+
+  const merges: Record<string, number> = {}
+  for (const [categoryId, count] of Object.entries(value)) {
+    if (categoryId === '') continue
+    if (typeof count !== 'number') continue
+    if (!Number.isInteger(count) || count < 0) continue
+    merges[categoryId] = count
+  }
+  return merges
 }
 
 function restoreBubble(

@@ -81,6 +81,7 @@ describe('saveGame / loadGame', () => {
     merged.bubble.revealed = true
     state.mistakes = 4
     state.status = 'won'
+    state.categoryCompletionMerges = { 'category-0': 12 }
 
     const storage = new MemoryStorage()
     saveGame(state, storage)
@@ -93,6 +94,9 @@ describe('saveGame / loadGame', () => {
     expect(restored.mistakes).toBe(4)
     expect(restored.status).toBe('won')
     expect(restored.startedAt).toBe(1000)
+    expect(restored.categoryCompletionMerges).toEqual({
+      'category-0': 12,
+    })
     expect(restored.words.size).toBe(state.words.size)
 
     const restoredMerged = restored.bubbles.find(

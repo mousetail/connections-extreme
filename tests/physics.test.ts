@@ -53,6 +53,7 @@ function makeState(bubbles: Bubble[]): GameState {
     ],
     status: 'playing',
     startedAt: 0,
+    categoryCompletionMerges: {},
   }
 }
 

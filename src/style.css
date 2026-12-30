@@ -142,16 +142,190 @@ body {
   font-size: 12px;
 }
 
-.hud-win {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  padding: 24px 36px;
+.win-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  padding: 16px;
+  overflow: auto;
+  background: rgba(255, 255, 255, 0.86);
+  pointer-events: auto;
+}
+
+.win-panel {
+  width: min(760px, 100%);
+  margin: auto;
+  padding: 24px;
   background: #fff;
   border: 2px solid #000;
-  font-size: 28px;
+}
+
+.win-title {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.1;
+}
+
+.win-subtitle {
+  margin: 4px 0 20px;
+  font-size: 14px;
+  color: #555;
+}
+
+.win-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.win-stat {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 2px solid #000;
+}
+
+.win-stat-label {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #555;
+}
+
+.win-stat-value {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.win-timeline-section {
+  margin-bottom: 20px;
+}
+
+.win-timeline-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.win-section-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.win-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: #333;
+}
+
+.win-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.win-marker {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.win-marker-you {
+  background: #000;
+}
+
+.win-marker-median {
+  background: #fff;
+  border: 2px solid #777;
+}
+
+.win-timeline-status {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #555;
+}
+
+.win-timeline-status[hidden] {
+  display: none;
+}
+
+.win-timeline {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.win-timeline-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.95fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.win-timeline-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.win-timeline-name {
+  overflow: hidden;
+  font-size: 13px;
   font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.win-timeline-times {
+  font-size: 11px;
+  color: #555;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.win-timeline-track {
+  position: relative;
+  height: 16px;
+}
+
+.win-timeline-track::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: #e5e5e5;
+  transform: translateY(-50%);
+}
+
+.win-timeline-marker {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.win-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.win-copy-status {
+  font-size: 12px;
 }
 
 .hud-stat.flash {
@@ -352,6 +526,15 @@ body {
   .hud-controls {
     grid-auto-flow: row;
     grid-template-columns: repeat(2, max-content);
+  }
+
+  .win-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .win-timeline-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
 }
 

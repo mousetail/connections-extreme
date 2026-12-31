@@ -8,7 +8,7 @@ function makeState(): GameState {
   return createGame({
     categories: [
       { id: 'a', name: 'A', enabled: true, items: ['a1', 'a2', 'a3'] },
-      { id: 'b', name: 'B', enabled: true, items: ['b1'] },
+      { id: 'b', name: 'B', enabled: true, items: ['b1', 'b2'] },
     ],
     seed: 1,
     now: 0,
@@ -35,9 +35,9 @@ describe('tryMerge', () => {
     expect(result.bubble).toBe(a1)
     expect(result.absorbedId).toBe(a2.id)
 
-    expect(state.bubbles).toHaveLength(3)
+    expect(state.bubbles).toHaveLength(4)
     expect(state.bubbles).not.toContain(a2)
-    expect([...a1.wordIds].sort()).toEqual(['word-a-0', 'word-a-1'])
+    expect([...a1.wordIds].sort()).toEqual(['word-a-1', 'word-a-2'])
     expect(a1.radius ** 2).toBeCloseTo(areaBefore)
     expect(a1.position.x).toBeCloseTo(5)
     expect(a1.position.y).toBeCloseTo(0)
@@ -126,7 +126,7 @@ describe('tryMerge', () => {
       mistakes: 1,
     })
     expect(state.mistakes).toBe(1)
-    expect(state.bubbles).toHaveLength(4)
+    expect(state.bubbles).toHaveLength(5)
     expect(a1.wordIds).toHaveLength(1)
     expect(b1.wordIds).toHaveLength(1)
   })
@@ -140,6 +140,50 @@ describe('tryMerge', () => {
     tryMerge(state, a1.id, b1.id)
 
     expect(state.mistakes).toBe(2)
+  })
+
+  it('refuses to merge a completed category into another bubble', () => {
+    const state = createGame({
+      categories: [
+        { id: 'a', name: 'A', enabled: true, items: ['a1', 'a2'] },
+        { id: 'b', name: 'B', enabled: true, items: ['b1', 'b2'] },
+      ],
+      seed: 1,
+      now: 0,
+    })
+    const [a1, a2] = bubblesOf(state, 'a')
+    const [b1] = bubblesOf(state, 'b')
+
+    tryMerge(state, a1.id, a2.id)
+    expect(a1.wordIds).toHaveLength(2)
+
+    const result = tryMerge(state, a1.id, b1.id)
+
+    expect(result).toEqual({ kind: 'ignored', reason: 'completed-category' })
+    expect(state.mistakes).toBe(0)
+    expect(a1.wordIds).toHaveLength(2)
+    expect(b1.wordIds).toHaveLength(1)
+  })
+
+  it('refuses to absorb a completed category into another bubble', () => {
+    const state = createGame({
+      categories: [
+        { id: 'a', name: 'A', enabled: true, items: ['a1', 'a2'] },
+        { id: 'b', name: 'B', enabled: true, items: ['b1', 'b2'] },
+      ],
+      seed: 1,
+      now: 0,
+    })
+    const [a1, a2] = bubblesOf(state, 'a')
+    const [b1] = bubblesOf(state, 'b')
+
+    tryMerge(state, a1.id, a2.id)
+
+    const result = tryMerge(state, b1.id, a1.id)
+
+    expect(result).toEqual({ kind: 'ignored', reason: 'completed-category' })
+    expect(state.mistakes).toBe(0)
+    expect(b1.wordIds).toHaveLength(1)
   })
 
   it('ignores a bubble merged with itself', () => {

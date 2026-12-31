@@ -7,7 +7,8 @@ const SWATCH_HUES = Array.from({ length: 8 }, (_, index) => index * 45)
 
 export interface BubbleDialogResult {
   label: string | null
-  hue: number
+  /** Chosen hue, or `null` when the bubble keeps its colour unchanged. */
+  hue: number | null
   reveal: boolean
 }
 
@@ -52,7 +53,7 @@ export function createBubbleDialog(
           <span class="dialog-label">Name</span>
           <input class="dialog-input" type="text" data-field="label" maxlength="40" placeholder="Category name" />
         </label>
-        <div class="dialog-field">
+        <div class="dialog-field" data-field="colour">
           <span class="dialog-label">Colour</span>
           <div class="dialog-colour">
             <div class="dialog-swatches" data-field="swatches" role="group" aria-label="Colour"></div>
@@ -70,6 +71,10 @@ export function createBubbleDialog(
     '[data-field="label"]',
   )
   const box = requireElement<HTMLElement>(element, '.dialog')
+  const colourField = requireElement<HTMLElement>(
+    element,
+    '[data-field="colour"]',
+  )
   const swatches = requireElement<HTMLElement>(element, '[data-field="swatches"]')
   const actions = requireElement<HTMLElement>(element, '[data-field="actions"]')
   const revealButton = requireElement<HTMLButtonElement>(
@@ -78,14 +83,22 @@ export function createBubbleDialog(
   )
 
   labelInput.value = bubble.label ?? ''
+  const originalHue = bubble.hue
   let hue = bubble.hue ?? defaultHue(bubble)
   let selected = closestSwatch(hue)
 
+  // A completed category cannot be recoloured, so its colour picker is hidden
+  // and the dialog leaves the existing hue untouched.
+  colourField.hidden = isFull
   actions.hidden = !isFull || bubble.revealed
 
   const result = (reveal: boolean): BubbleDialogResult => {
     const label = labelInput.value.trim()
-    return { label: label === '' ? null : label, hue, reveal }
+    return {
+      label: label === '' ? null : label,
+      hue: isFull ? originalHue : hue,
+      reveal,
+    }
   }
 
   const emit = (reveal = false): void => {
@@ -122,8 +135,9 @@ export function createBubbleDialog(
   updateSwatches()
 
   // A group without a hue (for example from an older save) gets the stable
-  // default shown in the dialog, so the preview and the bubble agree.
-  if (bubble.hue === null) emit()
+  // default shown in the dialog, so the preview and the bubble agree. A
+  // completed category keeps whatever hue it already has.
+  if (bubble.hue === null && !isFull) emit()
 
   labelInput.addEventListener('input', () => emit())
 

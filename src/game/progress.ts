@@ -102,3 +102,25 @@ export function getProgress(state: GameState): GameProgress {
     complete: totalCategories > 0 && completedCategories === totalCategories,
   }
 }
+
+/**
+ * Ids of categories whose every word sits in a single bubble.
+ *
+ * A completed category is always exactly one bubble, so a category id in this
+ * set identifies the bubble that holds it. Callers that need to test many
+ * bubbles at once (the renderer, the physics overlap pass) should compute this
+ * once rather than calling `categoryProgress` per bubble.
+ */
+export function completedCategoryIds(state: GameState): Set<string> {
+  const totals = countWordsByCategory(state)
+  const sizes = largestBubbleByCategory(state)
+  const ids = new Set<string>()
+
+  for (const category of state.enabledCategories) {
+    const total = totals.get(category.id) ?? 0
+    const filled = sizes.get(category.id) ?? 0
+    if (total > 0 && filled === total) ids.add(category.id)
+  }
+
+  return ids
+}

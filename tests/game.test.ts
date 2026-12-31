@@ -8,7 +8,7 @@ import {
 } from '../src/game/completion.ts'
 import { createGame } from '../src/game/createGame.ts'
 import { tryMerge } from '../src/game/merge.ts'
-import { categoryProgress, getProgress } from '../src/game/progress.ts'
+import { categoryProgress, completedCategoryIds, getProgress } from '../src/game/progress.ts'
 import { checkWin } from '../src/game/win.ts'
 
 function makeCategories(
@@ -147,6 +147,23 @@ describe('getProgress', () => {
       complete: true,
     })
     expect(categoryProgress(state, 'category-1').complete).toBe(false)
+  })
+})
+
+describe('completedCategoryIds', () => {
+  it('is empty on a fresh board', () => {
+    const state = createGame({ categories: makeCategories(2, 2), seed: 1 })
+
+    expect(completedCategoryIds(state).size).toBe(0)
+  })
+
+  it('includes a category once its words are merged into one bubble', () => {
+    const state = createGame({ categories: makeCategories(2, 2), seed: 1 })
+    const [first, second] = bubblesOf(state, 'category-0')
+
+    tryMerge(state, first.id, second.id)
+
+    expect(completedCategoryIds(state)).toEqual(new Set(['category-0']))
   })
 })
 

@@ -77,4 +77,29 @@ describe('shuffleBubbles', () => {
 
     expect(boundsOf(large).width).toBeGreaterThan(boundsOf(small).width)
   })
+
+  it('places completed categories on the outer rim', () => {
+    const bubbles = makeBubbles(60)
+    const completed = new Set(
+      bubbles.slice(0, 12).map((bubble) => bubble.id),
+    )
+
+    shuffleBubbles(bubbles, mulberry32(5), (bubble) =>
+      completed.has(bubble.id),
+    )
+
+    const distance = (bubble: Bubble): number =>
+      Math.hypot(bubble.position.x, bubble.position.y)
+    const mean = (values: number[]): number =>
+      values.reduce((sum, value) => sum + value, 0) / values.length
+
+    const completedMean = mean(
+      bubbles.filter((bubble) => completed.has(bubble.id)).map(distance),
+    )
+    const otherMean = mean(
+      bubbles.filter((bubble) => !completed.has(bubble.id)).map(distance),
+    )
+
+    expect(completedMean).toBeGreaterThan(otherMean)
+  })
 })

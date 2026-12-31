@@ -1,4 +1,5 @@
 import type { Bubble, GameState } from '../game/types.ts'
+import { completedCategoryIds } from '../game/progress.ts'
 import type { Bounds } from '../physics/bounds.ts'
 import type { PhysicsWorld } from '../physics/world.ts'
 import { backgroundTransform } from './background.ts'
@@ -46,6 +47,12 @@ export interface RendererOptions {
   circularText?: CircularTextOptions
 }
 
+/**
+ * Width of each black ring in a completed category's double border, as a
+ * fraction of the coloured rim width it replaces.
+ */
+const COMPLETE_BORDER_FACTOR = 0.1
+
 interface CachedLayout {
   wordCount: number
   radius: number
@@ -76,6 +83,9 @@ export class Renderer {
   private readonly circularText: CircularTextOptions
   private readonly layouts = new Map<string, CachedLayout>()
   private readonly labelLayouts = new Map<string, CachedLabelLayout>()
+
+  /** Categories whose every word sits in one bubble, refreshed each frame. */
+  private completedCategories: ReadonlySet<string> = new Set()
 
   private dpr = 1
 
@@ -118,6 +128,7 @@ export class Renderer {
     const height = camera.viewportHeight
 
     this.updateBackground()
+    this.completedCategories = completedCategoryIds(this.state)
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
     // Keep the canvas transparent so the repeating page background shows
@@ -220,6 +231,8 @@ export class Renderer {
     const isDragged = view.draggedId === bubble.id
 
     const isGroup = bubble.wordIds.length >= 2
+    const isComplete =
+      isGroup && this.completedCategories.has(bubble.categoryId)
     const ringWidth = isGroup
       ? bubble.radius * this.circularText.ringWidthFactor
       : 0
@@ -241,12 +254,21 @@ export class Renderer {
     }
 
     if (isGroup) {
-      // Thick rim around the bubble.
-      ctx.beginPath()
-      ctx.arc(x, y, radius - scaledRingWidth / 2, 0, Math.PI * 2)
-      ctx.lineWidth = scaledRingWidth
-      ctx.strokeStyle = bubbleBorderColor(bubble)
-      ctx.stroke()
+      if (isComplete) {
+        // A completed category drops the coloured rim: the whole bubble is
+        // white, with a double black border where the rim used to be.
+        ctx.beginPath()
+        ctx.arc(x, y, radius, 0, Math.PI * 2)
+        ctx.fillStyle = '#ffffff'
+        ctx.fill()
+      } else {
+        // Thick rim around the bubble.
+        ctx.beginPath()
+        ctx.arc(x, y, radius - scaledRingWidth / 2, 0, Math.PI * 2)
+        ctx.lineWidth = scaledRingWidth
+        ctx.strokeStyle = bubbleBorderColor(bubble)
+        ctx.stroke()
+      }
     } else {
       // Normal thin ring for a single word.
       ctx.beginPath()
@@ -260,12 +282,26 @@ export class Renderer {
 
     ctx.restore()
 
-    if (isGroup) {
+    if (isGroup && !isComplete) {
       // White interior inside the rim.
       ctx.beginPath()
       ctx.arc(x, y, scaledInnerRadius, 0, Math.PI * 2)
       ctx.fillStyle = '#ffffff'
       ctx.fill()
+    }
+
+    if (isComplete) {
+      // Double black border at the inner and outer edges of where the coloured
+      // rim used to be.
+      const blackWidth = scaledRingWidth * COMPLETE_BORDER_FACTOR
+      this.drawRing(x, y, radius - blackWidth / 2, '#000000', blackWidth)
+      this.drawRing(
+        x,
+        y,
+        scaledInnerRadius + blackWidth / 2,
+        '#000000',
+        blackWidth,
+      )
     }
 
     if (isHovered && !isDragged) {

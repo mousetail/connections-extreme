@@ -13,7 +13,7 @@ import {
   loadGame,
   SAVE_INTERVAL_MS,
 } from './game/persistence.ts'
-import { getProgress } from './game/progress.ts'
+import { getProgress, completedCategoryIds } from './game/progress.ts'
 import type { Bubble } from './game/types.ts'
 import { checkWin } from './game/win.ts'
 import { PointerController } from './input/pointer.ts'
@@ -275,7 +275,12 @@ const bootstrap = (): void => {
       analytics.recordCenterUse()
     },
     onShuffle: () => {
-      shuffleBubbles(state.bubbles)
+      // Completed categories are pushed to the outer rim so they frame the
+      // board rather than crowding the middle.
+      const completed = completedCategoryIds(state)
+      shuffleBubbles(state.bubbles, Math.random, (bubble) =>
+        completed.has(bubble.categoryId),
+      )
       world.resolve()
       search?.refresh()
       // Shuffling only moves bubbles; the new positions are persisted with the

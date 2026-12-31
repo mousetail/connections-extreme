@@ -728,6 +728,10 @@ body {
   gap: 4px;
 }
 
+.dialog-field[hidden] {
+  display: none;
+}
+
 .dialog-label {
   font-size: 13px;
   font-weight: 700;

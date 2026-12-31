@@ -1,4 +1,5 @@
 import { BASE_BUBBLE_RADIUS } from '../game/constants.ts'
+import { completedCategoryIds } from '../game/progress.ts'
 import type { Bubble, GameState, Vec2 } from '../game/types.ts'
 import { computeBounds, type Bounds } from './bounds.ts'
 import { createPhysicsConfig, type PhysicsConfig } from './config.ts'
@@ -208,11 +209,17 @@ export class PhysicsWorld {
     const dragged = this.findBubble(draggedId)
     if (dragged === undefined) return null
 
+    // A completed category cannot be merged, so it is never a valid target and
+    // never drags a merge onto another bubble.
+    const completed = completedCategoryIds(this.state)
+    if (completed.has(dragged.categoryId)) return null
+
     let bestId: string | null = null
     let bestDistance = Infinity
 
     for (const other of this.state.bubbles) {
       if (other.id === draggedId) continue
+      if (completed.has(other.categoryId)) continue
 
       const distance = this.centerDistance(dragged, other)
       if (!this.isInMergeZone(other, distance)) continue
@@ -343,8 +350,13 @@ export class PhysicsWorld {
     const dragged = this.findBubble(this.drag.bubbleId)
     if (dragged === undefined) return
 
+    // Completed categories never merge, so they never light up the merge ring.
+    const completed = completedCategoryIds(this.state)
+    if (completed.has(dragged.categoryId)) return
+
     for (const other of this.state.bubbles) {
       if (other.id === dragged.id) continue
+      if (completed.has(other.categoryId)) continue
 
       const distance = this.centerDistance(dragged, other)
       if (this.isInMergeZone(other, distance)) {

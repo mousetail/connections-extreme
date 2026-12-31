@@ -30,9 +30,10 @@ function shuffle<T>(items: T[], random: () => number): void {
 export function shuffleBubbles(
   bubbles: Bubble[],
   random: () => number = Math.random,
+  isComplete: (bubble: Bubble) => boolean = () => false,
 ): void {
   shuffle(bubbles, random)
-  layoutBubbles(bubbles, random)
+  layoutBubbles(bubbles, random, isComplete)
 }
 
 /**
@@ -41,8 +42,15 @@ export function shuffleBubbles(
  * A hex grid keeps the spacing uniform, and keeping only the points closest to
  * the centre makes the board read as a roughly circular cluster instead of a
  * square. The solver relaxes the exact spacing afterwards.
+ *
+ * Bubbles for which `isComplete` returns true are pushed to the outer rim, so
+ * finished categories frame the board instead of crowding the middle.
  */
-function layoutBubbles(bubbles: Bubble[], random: () => number): void {
+function layoutBubbles(
+  bubbles: Bubble[],
+  random: () => number,
+  isComplete: (bubble: Bubble) => boolean,
+): void {
   if (bubbles.length === 0) return
 
   const averageRadius =
@@ -70,7 +78,14 @@ function layoutBubbles(bubbles: Bubble[], random: () => number): void {
 
   points.sort((a, b) => a.distanceSq - b.distanceSq)
 
-  bubbles.forEach((bubble, index) => {
+  // Points are ordered from the centre outwards, so placing the completed
+  // categories last puts them on the outer rim.
+  const ordered = [
+    ...bubbles.filter((bubble) => !isComplete(bubble)),
+    ...bubbles.filter((bubble) => isComplete(bubble)),
+  ]
+
+  ordered.forEach((bubble, index) => {
     const point = points[index]
     bubble.position = {
       x: point.x + (random() - 0.5) * jitter,

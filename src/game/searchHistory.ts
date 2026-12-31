@@ -1,3 +1,4 @@
+import { getLocalStorage } from '../util/storage.ts'
 import { normalizeSearchText } from './search.ts'
 
 /** `localStorage` key for the search history. */
@@ -40,7 +41,7 @@ export function addSearch(
 
 /** Load the saved history, ignoring corrupt or unavailable storage. */
 export function loadSearchHistory(
-  storage: SearchHistoryStorage | null = defaultStorage(),
+  storage: SearchHistoryStorage | null = getLocalStorage(),
 ): string[] {
   if (storage === null) return []
 
@@ -78,7 +79,7 @@ export function loadSearchHistory(
 /** Persist the history. Storage failures are non-fatal. */
 export function saveSearchHistory(
   history: readonly string[],
-  storage: SearchHistoryStorage | null = defaultStorage(),
+  storage: SearchHistoryStorage | null = getLocalStorage(),
 ): void {
   if (storage === null) return
 
@@ -89,15 +90,5 @@ export function saveSearchHistory(
     )
   } catch {
     // Search history is a convenience; private mode or a full quota is fine.
-  }
-}
-
-function defaultStorage(): SearchHistoryStorage | null {
-  try {
-    return typeof globalThis.localStorage === 'undefined'
-      ? null
-      : globalThis.localStorage
-  } catch {
-    return null
   }
 }

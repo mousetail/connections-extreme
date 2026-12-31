@@ -1,4 +1,6 @@
 import { isRecord } from '../util/guards.ts'
+import { getLocalStorage } from '../util/storage.ts'
+import { mistakePair, stringArray } from './parse.ts'
 import type { AnalyticsStats, MistakePair } from './types.ts'
 
 /** `localStorage` key for the per-game analytics counters. */
@@ -41,7 +43,7 @@ export function defaultAnalyticsStats(playerId: string): AnalyticsStats {
 /** Load the saved counters, falling back to zeroes for missing/corrupt data. */
 export function loadAnalyticsStats(
   playerId: string,
-  storage: AnalyticsStorage | null = defaultStorage(),
+  storage: AnalyticsStorage | null = getLocalStorage(),
 ): AnalyticsStats {
   if (storage === null) return defaultAnalyticsStats(playerId)
 
@@ -78,7 +80,7 @@ export function loadAnalyticsStats(
 /** Persist the counters. Storage failures are non-fatal. */
 export function saveAnalyticsStats(
   stats: AnalyticsStats,
-  storage: AnalyticsStorage | null = defaultStorage(),
+  storage: AnalyticsStorage | null = getLocalStorage(),
 ): void {
   if (storage === null) return
 
@@ -117,32 +119,10 @@ function utf8Length(character: string): number {
   return 4
 }
 
-function defaultStorage(): AnalyticsStorage | null {
-  try {
-    return typeof globalThis.localStorage === 'undefined'
-      ? null
-      : globalThis.localStorage
-  } catch {
-    return null
-  }
-}
-
 function nonNegativeInteger(value: unknown): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0
     ? value
     : 0
-}
-
-function stringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-
-  const entries: string[] = []
-  for (const entry of value) {
-    if (typeof entry !== 'string') continue
-    const trimmed = entry.trim()
-    if (trimmed !== '') entries.push(trimmed)
-  }
-  return entries
 }
 
 function mistakePairs(value: unknown): MistakePair[] {
@@ -154,19 +134,4 @@ function mistakePairs(value: unknown): MistakePair[] {
     if (pair !== null) pairs.push(pair)
   }
   return pairs.slice(0, RECENT_MISTAKE_LIMIT)
-}
-
-function mistakePair(value: unknown): MistakePair | null {
-  if (!isRecord(value)) return null
-
-  return {
-    draggedCategory: stringOrEmpty(value.draggedCategory),
-    targetCategory: stringOrEmpty(value.targetCategory),
-    draggedWords: stringArray(value.draggedWords),
-    targetWords: stringArray(value.targetWords),
-  }
-}
-
-function stringOrEmpty(value: unknown): string {
-  return typeof value === 'string' ? value : ''
 }

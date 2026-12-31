@@ -1,3 +1,4 @@
+import { findBubbleById } from './lookup.ts'
 import { mergeStructures, structureForBubble } from './mergeTree.ts'
 import { completedCategoryIds } from './progress.ts'
 import type { Bubble, GameState, Vec2 } from './types.ts'
@@ -36,8 +37,8 @@ export function tryMerge(
     return { kind: 'ignored', reason: 'same-bubble' }
   }
 
-  const a = findBubble(state, aId)
-  const b = findBubble(state, bId)
+  const a = findBubbleById(state.bubbles, aId)
+  const b = findBubbleById(state.bubbles, bId)
 
   if (a === undefined || b === undefined) {
     return { kind: 'ignored', reason: 'missing-bubble' }
@@ -108,10 +109,6 @@ export function tryMerge(
   state.bubbles.splice(state.bubbles.indexOf(b), 1)
 
   return { kind: 'merged', bubble: a, absorbedId: b.id }
-}
-
-function findBubble(state: GameState, id: string): Bubble | undefined {
-  return state.bubbles.find((bubble) => bubble.id === id)
 }
 
 function weightedAverage(

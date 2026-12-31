@@ -250,7 +250,11 @@ function nudgeDuplicates(positions: Vec2[]): void {
   }
 }
 
-function clampToBounds(position: Vec2, radius: number, bounds: Bounds): void {
+export function clampToBounds(
+  position: Vec2,
+  radius: number,
+  bounds: Bounds,
+): void {
   const left = bounds.minX + radius
   const right = bounds.maxX - radius
   const top = bounds.minY + radius

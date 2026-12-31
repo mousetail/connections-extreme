@@ -1,4 +1,5 @@
 import type { GameProgress } from '../game/progress.ts'
+import { isEditableTarget, requireElement } from './dom.ts'
 
 export interface HudOptions {
   onCenter: () => void
@@ -134,13 +135,7 @@ export function createHud(options: HudOptions): Hud {
     if (event.key !== 'Escape') return
     if (!bar.classList.contains('hud-menu-open')) return
 
-    const target = event.target
-    if (
-      target instanceof HTMLElement &&
-      target.matches('input, textarea, select')
-    ) {
-      return
-    }
+    if (isEditableTarget(event.target)) return
 
     closeMenu()
   })
@@ -179,15 +174,4 @@ export function createHud(options: HudOptions): Hud {
       }
     },
   }
-}
-
-function requireElement<T extends Element>(
-  root: ParentNode,
-  selector: string,
-): T {
-  const element = root.querySelector<T>(selector)
-  if (element === null) {
-    throw new Error(`HUD element not found: ${selector}`)
-  }
-  return element
 }

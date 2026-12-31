@@ -6,6 +6,7 @@ import { recordCategoryCompletions } from './game/completion.ts'
 import { createGame } from './game/createGame.ts'
 import { INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM } from './game/constants.ts'
 import { shuffleBubbles } from './game/layout.ts'
+import { findBubbleById } from './game/lookup.ts'
 import { tryMerge } from './game/merge.ts'
 import {
   clearSave,
@@ -184,7 +185,7 @@ const bootstrap = (): void => {
   }
 
   const openBubbleDialog = (bubbleId: string): void => {
-    const bubble = state.bubbles.find((candidate) => candidate.id === bubbleId)
+    const bubble = findBubbleById(state.bubbles, bubbleId)
     if (bubble === undefined) return
 
     // Single words cannot be named or coloured; offer external lookups instead.
@@ -237,8 +238,8 @@ const bootstrap = (): void => {
   const input = new PointerController(canvas, camera, world, {
     onMergeAttempt(draggedId, targetId) {
       // Capture the pre-merge sizes so analytics can decide whether to ping.
-      const dragged = state.bubbles.find((bubble) => bubble.id === draggedId)
-      const target = state.bubbles.find((bubble) => bubble.id === targetId)
+      const dragged = findBubbleById(state.bubbles, draggedId)
+      const target = findBubbleById(state.bubbles, targetId)
       const draggedWords = dragged?.wordIds.length ?? 1
       const targetWords = target?.wordIds.length ?? 1
 

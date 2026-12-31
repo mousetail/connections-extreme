@@ -1,6 +1,8 @@
 import { WORDS_PER_CATEGORY } from '../game/constants.ts'
 import type { Bubble } from '../game/types.ts'
 import { borderColor } from '../render/colors.ts'
+import { hashString } from '../util/hash.ts'
+import { createModal, requireElement } from './dom.ts'
 
 /** Evenly spaced hues offered by the colour swatches. */
 const SWATCH_HUES = Array.from({ length: 8 }, (_, index) => index * 45)
@@ -46,41 +48,48 @@ export function createBubbleDialog(
   const wordCount = bubble.wordIds.length
   const isFull = wordCount >= WORDS_PER_CATEGORY
 
-  const element = document.createElement('div')
-  element.className = 'dialog-backdrop dialog-backdrop-clear'
-  element.innerHTML = `
-    <div class="dialog dialog-compact dialog-attached" role="dialog" aria-modal="true" aria-label="Edit bubble">
-      <div class="dialog-body">
-        <label class="dialog-field">
-          <span class="dialog-label">Name</span>
-          <input class="dialog-input" type="text" data-field="label" maxlength="40" placeholder="Category name" />
-        </label>
-        <div class="dialog-field" data-field="colour">
-          <span class="dialog-label">Colour</span>
-          <div class="dialog-colour">
-            <div class="dialog-swatches" data-field="swatches" role="group" aria-label="Colour"></div>
+  const modal = createModal({
+    className: 'dialog-backdrop dialog-backdrop-clear',
+    html: `
+      <div class="dialog dialog-compact dialog-attached" role="dialog" aria-modal="true" aria-label="Edit bubble">
+        <div class="dialog-body">
+          <label class="dialog-field">
+            <span class="dialog-label">Name</span>
+            <input class="dialog-input" type="text" data-field="label" maxlength="40" placeholder="Category name" />
+          </label>
+          <div class="dialog-field" data-field="colour">
+            <span class="dialog-label">Colour</span>
+            <div class="dialog-colour">
+              <div class="dialog-swatches" data-field="swatches" role="group" aria-label="Colour"></div>
+            </div>
           </div>
         </div>
+        <div class="dialog-actions" data-field="actions" hidden>
+          <button type="button" class="dialog-button" data-action="reveal">Reveal category</button>
+        </div>
       </div>
-      <div class="dialog-actions" data-field="actions" hidden>
-        <button type="button" class="dialog-button" data-action="reveal">Reveal category</button>
-      </div>
-    </div>
-  `
+    `,
+    onClose: options.onClose,
+  })
 
   const labelInput = requireElement<HTMLInputElement>(
-    element,
+    modal.element,
     '[data-field="label"]',
   )
-  const box = requireElement<HTMLElement>(element, '.dialog')
   const colourField = requireElement<HTMLElement>(
-    element,
+    modal.element,
     '[data-field="colour"]',
   )
-  const swatches = requireElement<HTMLElement>(element, '[data-field="swatches"]')
-  const actions = requireElement<HTMLElement>(element, '[data-field="actions"]')
+  const swatches = requireElement<HTMLElement>(
+    modal.element,
+    '[data-field="swatches"]',
+  )
+  const actions = requireElement<HTMLElement>(
+    modal.element,
+    '[data-field="actions"]',
+  )
   const revealButton = requireElement<HTMLButtonElement>(
-    element,
+    modal.element,
     '[data-action="reveal"]',
   )
 
@@ -149,86 +158,28 @@ export function createBubbleDialog(
 
   labelInput.addEventListener('input', () => emit())
 
-  const previousFocus =
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null
-
-  const close = (): void => {
-    element.remove()
-    previousFocus?.focus()
-    options.onClose?.()
-  }
-
   revealButton.addEventListener('click', () => {
     emit(true)
-    close()
+    modal.close()
   })
 
-  element.addEventListener('pointerdown', (event) => {
-    if (event.target === element) close()
-  })
-
-  element.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      close()
-      return
-    }
-
+  // Enter in the name field commits, matching the live-edit behaviour.
+  modal.element.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && event.target === labelInput) {
       event.preventDefault()
-      close()
-      return
-    }
-
-    if (event.key === 'Tab') {
-      const items = focusableElements(element)
-      const first = items[0]
-      const last = items[items.length - 1]
-      if (first === undefined || last === undefined) return
-
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
+      modal.close()
     }
   })
 
   return {
-    element,
-    box,
+    element: modal.element,
+    box: modal.box,
     focus(): void {
       labelInput.focus()
       labelInput.select()
     },
-    close,
+    close: modal.close,
   }
-}
-
-function requireElement<T extends Element>(
-  root: ParentNode,
-  selector: string,
-): T {
-  const element = root.querySelector<T>(selector)
-  if (element === null) {
-    throw new Error(`Dialog element not found: ${selector}`)
-  }
-  return element
-}
-
-function focusableElements(root: ParentNode): HTMLElement[] {
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      'button:not([hidden]), input, [tabindex]:not([tabindex="-1"])',
-    ),
-  ).filter(
-    (element) =>
-      !element.hasAttribute('disabled') && element.closest('[hidden]') === null,
-  )
 }
 
 /** Index of the swatch closest to `hue`. */
@@ -239,9 +190,5 @@ function closestSwatch(hue: number): number {
 
 /** Stable default hue for a bubble that has not been coloured yet. */
 function defaultHue(bubble: Bubble): number {
-  let hash = 0
-  for (let index = 0; index < bubble.id.length; index += 1) {
-    hash = (hash * 31 + bubble.id.charCodeAt(index)) | 0
-  }
-  return Math.abs(hash) % 360
+  return Math.abs(hashString(bubble.id)) % 360
 }

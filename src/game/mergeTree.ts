@@ -74,3 +74,9 @@ export function countLeaves(node: MergeNode): number {
   if (typeof node === 'string') return 1
   return node.reduce((sum, child) => sum + countLeaves(child), 0)
 }
+
+/** Flatten a merge structure into its word leaves, in order. */
+export function structureLeaves(node: MergeNode): string[] {
+  if (typeof node === 'string') return [node]
+  return node.flatMap(structureLeaves)
+}

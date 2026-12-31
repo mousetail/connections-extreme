@@ -20,6 +20,7 @@ import {
   spreadArrows,
   type SearchArrow,
 } from './searchLayout.ts'
+import { isButtonTarget, isEditableTarget, requireElement } from './dom.ts'
 import { resolveSearchCommit } from './searchCommit.ts'
 import type { LastMatch } from './searchFallback.ts'
 import { searchShortcut } from './searchShortcut.ts'
@@ -505,30 +506,6 @@ export function createSearch(options: SearchOptions): Search {
   }
 }
 
-function requireElement<T extends Element>(
-  root: ParentNode,
-  selector: string,
-): T {
-  const element = root.querySelector<T>(selector)
-  if (element === null) {
-    throw new Error(`Search element not found: ${selector}`)
-  }
-  return element
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return true
-  return target.matches('input, textarea, select')
-}
-
-function isButtonTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLElement &&
-    target.closest('button, a[href], summary, [role="button"]') !== null
-  )
-}
-
 /**
  * Whether a modal dialog is currently open.
  *
@@ -536,8 +513,6 @@ function isButtonTarget(target: EventTarget | null): boolean {
  * so presence alone is not enough: the element must also be visible.
  */
 function hasOpenModal(): boolean {
-  for (const modal of document.querySelectorAll('[aria-modal="true"]')) {
-    if (modal.closest('[hidden]') === null) return true
-  }
-  return false
+  const modals = document.querySelectorAll('[aria-modal="true"]')
+  return Array.from(modals).some((modal) => modal.closest('[hidden]') === null)
 }

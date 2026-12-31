@@ -1,3 +1,5 @@
+import { getLocalStorage } from '../util/storage.ts'
+
 /** `localStorage` key for the randomly generated player id. */
 export const PLAYER_ID_KEY = '20by20.playerId'
 
@@ -31,7 +33,7 @@ export function generatePlayerId(
  * A malformed stored value is replaced so the id is always usable.
  */
 export function loadPlayerId(
-  storage: PlayerIdStorage | null = defaultStorage(),
+  storage: PlayerIdStorage | null = getLocalStorage(),
   random: () => number = Math.random,
 ): string {
   if (storage !== null) {
@@ -54,14 +56,4 @@ export function loadPlayerId(
   }
 
   return id
-}
-
-function defaultStorage(): PlayerIdStorage | null {
-  try {
-    return typeof globalThis.localStorage === 'undefined'
-      ? null
-      : globalThis.localStorage
-  } catch {
-    return null
-  }
 }

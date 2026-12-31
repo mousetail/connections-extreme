@@ -1,7 +1,9 @@
 import type { Bubble, GameState } from '../game/types.ts'
+import { findBubbleById, categoryName } from '../game/lookup.ts'
 import { completedCategoryIds } from '../game/progress.ts'
 import type { Bounds } from '../physics/bounds.ts'
 import type { PhysicsWorld } from '../physics/world.ts'
+import { hashString } from '../util/hash.ts'
 import { backgroundTransform } from './background.ts'
 import type { Camera } from './camera.ts'
 import { bubbleBorderColor } from './colors.ts'
@@ -137,9 +139,13 @@ export class Renderer {
 
     const viewBounds = camera.viewBounds(120)
     const dragged =
-      view.draggedId === null ? null : this.findBubble(view.draggedId)
+      view.draggedId === null
+        ? null
+        : (findBubbleById(this.state.bubbles, view.draggedId) ?? null)
     const editing =
-      view.editingId === null ? null : this.findBubble(view.editingId)
+      view.editingId === null
+        ? null
+        : (findBubbleById(this.state.bubbles, view.editingId) ?? null)
     const dialogRect = view.dialogRect
 
     ctx.save()
@@ -217,7 +223,7 @@ export class Renderer {
     let offsetX = 0
     let offsetY = 0
     if (vibration > 0) {
-      const phase = hashString(bubble.id) * 0.001
+      const phase = Math.abs(hashString(bubble.id)) * 0.001
       const amplitude = 3 * vibrationProgress
       offsetX = Math.sin(now * 0.05 + phase) * amplitude
       offsetY = Math.cos(now * 0.06 + phase) * amplitude
@@ -423,7 +429,7 @@ export class Renderer {
     if (bubble.wordIds.length < 2) return null
 
     const name = bubble.revealed
-      ? this.categoryName(bubble.categoryId)
+      ? categoryName(this.state, bubble.categoryId)
       : bubble.label
     const count = bubble.wordIds.length
     return name !== null && name !== '' ? `${name} (${count})` : `(${count})`
@@ -483,17 +489,6 @@ export class Renderer {
     })
     return layout
   }
-
-  private categoryName(categoryId: string): string {
-    const category = this.state.enabledCategories.find(
-      (candidate) => candidate.id === categoryId,
-    )
-    return category?.name ?? categoryId
-  }
-
-  private findBubble(id: string): Bubble | null {
-    return this.state.bubbles.find((bubble) => bubble.id === id) ?? null
-  }
 }
 
 function intersects(bubble: Bubble, bounds: Bounds): boolean {
@@ -503,12 +498,4 @@ function intersects(bubble: Bubble, bounds: Bounds): boolean {
     bubble.position.y + bubble.radius >= bounds.minY &&
     bubble.position.y - bubble.radius <= bounds.maxY
   )
-}
-
-function hashString(value: string): number {
-  let hash = 0
-  for (let index = 0; index < value.length; index += 1) {
-    hash = (hash * 31 + value.charCodeAt(index)) | 0
-  }
-  return Math.abs(hash)
 }

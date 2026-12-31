@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { CategoryConfig } from '../src/data/schema.ts'
-import { analyze, collectLeaves, independentMergePairs, normalizeWord } from '../scripts/analytics/analyze.ts'
+import { normalizeItem } from '../src/data/validate.ts'
+import { structureLeaves } from '../src/game/mergeTree.ts'
+import { analyze, independentMergePairs } from '../scripts/analytics/analyze.ts'
 import { fetchAllPings } from '../scripts/analytics/fetch.ts'
 import { renderDashboard } from '../scripts/analytics/render.ts'
 import type { Ping } from '../scripts/analytics/types.ts'
@@ -34,13 +36,13 @@ const categories: CategoryConfig[] = [
   { id: 'off', name: 'Disabled', enabled: false, items: ['x1'] },
 ]
 
-describe('collectLeaves', () => {
+describe('structureLeaves', () => {
   it('flattens nested merge structures in order', () => {
-    expect(collectLeaves(['a', ['b', 'c'], ['d', ['e']]])).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(structureLeaves(['a', ['b', 'c'], ['d', ['e']]])).toEqual(['a', 'b', 'c', 'd', 'e'])
   })
 
   it('returns a single word for a leaf', () => {
-    expect(collectLeaves('solo')).toEqual(['solo'])
+    expect(structureLeaves('solo')).toEqual(['solo'])
   })
 })
 
@@ -77,9 +79,9 @@ describe('independentMergePairs', () => {
   })
 })
 
-describe('normalizeWord', () => {
+describe('normalizeItem', () => {
   it('lowercases, trims and collapses whitespace', () => {
-    expect(normalizeWord('  Taj   Mahal ')).toBe('taj mahal')
+    expect(normalizeItem('  Taj   Mahal ')).toBe('taj mahal')
   })
 })
 

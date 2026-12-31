@@ -1,9 +1,11 @@
 import { BASE_BUBBLE_RADIUS } from '../game/constants.ts'
+import { findBubbleById } from '../game/lookup.ts'
 import { completedCategoryIds } from '../game/progress.ts'
 import type { Bubble, GameState, Vec2 } from '../game/types.ts'
+import { distance } from '../util/geometry.ts'
 import { computeBounds, type Bounds } from './bounds.ts'
 import { createPhysicsConfig, type PhysicsConfig } from './config.ts'
-import { solvePositions, type SolverOptions } from './solver.ts'
+import { clampToBounds, solvePositions, type SolverOptions } from './solver.ts'
 
 export interface DragState {
   bubbleId: string
@@ -108,7 +110,7 @@ export class PhysicsWorld {
   startDrag(bubbleId: string, target: Vec2): void {
     this.drag = { bubbleId, target: { x: target.x, y: target.y } }
 
-    const bubble = this.findBubble(bubbleId)
+    const bubble = findBubbleById(this.state.bubbles, bubbleId)
     if (bubble !== undefined) {
       this.snapToTarget(bubble, target)
     }
@@ -132,7 +134,7 @@ export class PhysicsWorld {
   syncDrag(): void {
     if (this.drag === null) return
 
-    const bubble = this.findBubble(this.drag.bubbleId)
+    const bubble = findBubbleById(this.state.bubbles, this.drag.bubbleId)
     if (bubble === undefined) return
 
     this.snapToTarget(bubble, this.drag.target)
@@ -149,7 +151,7 @@ export class PhysicsWorld {
     const bubbleId = this.drag?.bubbleId ?? null
 
     if (this.drag !== null && bubbleId !== null) {
-      const bubble = this.findBubble(bubbleId)
+      const bubble = findBubbleById(this.state.bubbles, bubbleId)
       if (bubble !== undefined) {
         this.snapToTarget(bubble, this.drag.target)
       }
@@ -209,29 +211,18 @@ export class PhysicsWorld {
    * counts as a mistake.
    */
   findMergeTarget(draggedId: string): string | null {
-    const dragged = this.findBubble(draggedId)
+    const dragged = findBubbleById(this.state.bubbles, draggedId)
     if (dragged === undefined) return null
-
-    // A completed category cannot be merged, so it is never a valid target and
-    // never drags a merge onto another bubble.
-    const completed = completedCategoryIds(this.state)
-    if (completed.has(dragged.categoryId)) return null
 
     let bestId: string | null = null
     let bestDistance = Infinity
 
-    for (const other of this.state.bubbles) {
-      if (other.id === draggedId) continue
-      if (completed.has(other.categoryId)) continue
-
-      const distance = this.centerDistance(dragged, other)
-      if (!this.isInMergeZone(other, distance)) continue
-
-      if (distance < bestDistance) {
-        bestDistance = distance
+    this.forEachMergeCandidate(dragged, (other, separation) => {
+      if (separation < bestDistance) {
+        bestDistance = separation
         bestId = other.id
       }
-    }
+    })
 
     return bestId
   }
@@ -249,7 +240,9 @@ export class PhysicsWorld {
 
   private stepDrag(dt: number): void {
     const dragged =
-      this.drag === null ? undefined : this.findBubble(this.drag.bubbleId)
+      this.drag === null
+        ? undefined
+        : findBubbleById(this.state.bubbles, this.drag.bubbleId)
 
     if (this.drag !== null && dragged !== undefined) {
       this.snapToTarget(dragged, this.drag.target)
@@ -344,17 +337,31 @@ export class PhysicsWorld {
   private snapToTarget(bubble: Bubble, target: Vec2): void {
     bubble.position.x = target.x
     bubble.position.y = target.y
-    this.applyWalls(bubble)
+    clampToBounds(bubble.position, bubble.radius, this.bounds)
   }
 
   private updateOverlaps(): void {
     this.overlapIds.clear()
     if (this.drag === null) return
 
-    const dragged = this.findBubble(this.drag.bubbleId)
+    const dragged = findBubbleById(this.state.bubbles, this.drag.bubbleId)
     if (dragged === undefined) return
 
-    // Completed categories never merge, so they never light up the merge ring.
+    this.forEachMergeCandidate(dragged, (other) => {
+      this.overlapIds.add(other.id)
+      this.overlapIds.add(dragged.id)
+    })
+  }
+
+  /**
+   * Visit every bubble that could merge with `dragged`: not itself, not in a
+   * completed category, and within its merge zone. The callback receives the
+   * candidate and the centre distance.
+   */
+  private forEachMergeCandidate(
+    dragged: Bubble,
+    visit: (other: Bubble, separation: number) => void,
+  ): void {
     const completed = completedCategoryIds(this.state)
     if (completed.has(dragged.categoryId)) return
 
@@ -362,20 +369,11 @@ export class PhysicsWorld {
       if (other.id === dragged.id) continue
       if (completed.has(other.categoryId)) continue
 
-      const distance = this.centerDistance(dragged, other)
-      if (this.isInMergeZone(other, distance)) {
-        this.overlapIds.add(other.id)
-        this.overlapIds.add(dragged.id)
-      }
-    }
-  }
+      const separation = distance(dragged.position, other.position)
+      if (!this.isInMergeZone(other, separation)) continue
 
-  /** Distance between the centres of two bubbles. */
-  private centerDistance(a: Bubble, b: Bubble): number {
-    return Math.hypot(
-      b.position.x - a.position.x,
-      b.position.y - a.position.y,
-    )
+      visit(other, separation)
+    }
   }
 
   /**
@@ -386,16 +384,6 @@ export class PhysicsWorld {
    */
   private isInMergeZone(other: Bubble, distance: number): boolean {
     return distance <= other.radius * this.config.mergeCenterFactor
-  }
-
-  private applyWalls(bubble: Bubble): void {
-    const left = this.bounds.minX + bubble.radius
-    const right = this.bounds.maxX - bubble.radius
-    const top = this.bounds.minY + bubble.radius
-    const bottom = this.bounds.maxY - bubble.radius
-
-    bubble.position.x = Math.min(right, Math.max(left, bubble.position.x))
-    bubble.position.y = Math.min(bottom, Math.max(top, bubble.position.y))
   }
 
   private updateEffects(dt: number): void {
@@ -416,9 +404,5 @@ export class PhysicsWorld {
     }
     effect.pulse = Math.max(effect.pulse, pulse)
     effect.vibration = Math.max(effect.vibration, vibration)
-  }
-
-  private findBubble(id: string): Bubble | undefined {
-    return this.state.bubbles.find((bubble) => bubble.id === id)
   }
 }

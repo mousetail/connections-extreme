@@ -2,8 +2,9 @@ import type { Vec2 } from '../game/types.ts'
 import type { PhysicsWorld } from '../physics/world.ts'
 import type { Camera } from '../render/camera.ts'
 import type { RenderState, DialogRect } from '../render/renderer.ts'
+import { distance, midpoint } from '../util/geometry.ts'
 import { edgeScrollVelocity } from './edgeScroll.ts'
-import { distance, midpoint, pinchUpdate } from './pinch.ts'
+import { pinchUpdate } from './pinch.ts'
 
 export interface PointerCallbacks {
   /** Called on drop when the dragged bubble is within reach of another. */

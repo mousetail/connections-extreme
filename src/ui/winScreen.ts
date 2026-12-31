@@ -8,6 +8,7 @@ import {
   totalMergeCount,
 } from '../game/completion.ts'
 import type { GameState } from '../game/types.ts'
+import { requireElement } from './dom.ts'
 import {
   buildTimeline,
   formatShareText,
@@ -407,15 +408,4 @@ async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-function requireElement<T extends Element>(
-  root: ParentNode,
-  selector: string,
-): T {
-  const element = root.querySelector<T>(selector)
-  if (element === null) {
-    throw new Error(`Win screen element not found: ${selector}`)
-  }
-  return element
 }

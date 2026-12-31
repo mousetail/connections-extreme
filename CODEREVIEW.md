@@ -251,38 +251,32 @@ unifying them is low-risk and high-value.
 
 ### Findings
 
-- **M — `requireElement` is copy-pasted in 6 files** (`bubbleDialog.ts:211`,
-  `confirmDialog.ts:118`, `hud.ts:184`, `search.ts:505`, `winScreen.ts:412`,
-  `wordDialog.ts:110`). Identical except the error prefix. Extract one shared
-  helper (e.g. `src/ui/dom.ts`).
+- **M — `requireElement` is copy-pasted in 6 files. (FIXED)** It lived in
+  `bubbleDialog.ts:211`, `confirmDialog.ts:118`, `hud.ts:184`, `search.ts:505`,
+  `winScreen.ts:412`, and `wordDialog.ts:110`. All now import the single
+  `src/ui/dom.ts` copy.
 
-- **M — `focusableElements` is duplicated in 3 files with divergent behaviour**
-  (`bubbleDialog.ts:222`, `wordDialog.ts:121`, `confirmDialog.ts:129`).
-  `bubbleDialog`/`wordDialog` filter `closest('[hidden]') === null`;
-  `confirmDialog` does not; `wordDialog` also includes `a[href]`. This is a
-  latent focus-trap bug in `confirmDialog`. Unify on one selector + the
-  `[hidden]` filter.
+- **M — `focusableElements` is duplicated in 3 files with divergent behaviour.
+  (FIXED)** `bubbleDialog`/`wordDialog` filtered `closest('[hidden]') === null`;
+  `confirmDialog` did not; `wordDialog` also included `a[href]`. All three now
+  use the unified `dom.ts` selector (the superset, with the `[hidden]` filter),
+  fixing the latent `confirmDialog` focus-trap bug.
 
-- **M — the focus-trap `Tab` block is copy-pasted in 3 files**
-  (`bubbleDialog.ts:183-197`, `confirmDialog.ts:92-106`,
-  `wordDialog.ts:83-97`). Extract `trapFocus(root, event)`.
+- **M — the focus-trap `Tab` block is copy-pasted in 3 files. (FIXED)** Now
+  `trapFocus(root, event)` in `dom.ts`, called by `createModal`.
 
-- **M — dialog scaffolding is duplicated** (`previousFocus` capture + `close()`
-  + backdrop `pointerdown` + Escape handling) across `bubbleDialog.ts:150-168`,
-  `confirmDialog.ts:60-83`, `wordDialog.ts:55-68`. A small `createModal()`
-  primitive would remove it.
+- **M — dialog scaffolding is duplicated. (FIXED)** The `previousFocus` capture,
+  `close()`, backdrop `pointerdown`, and Escape handling now live in
+  `createModal()` in `dom.ts`.
 
-- **M — string-hash loop duplicated 3×** (`render/renderer.ts:508-514`
-  `hashString`, `render/textLayout.ts:535-541` `hashUnit`,
-  `ui/bubbleDialog.ts:240-246` `defaultHue`). Same `hash * 31 + charCodeAt`
-  body; they even disagree on the final reduction (`Math.abs` vs `>>> 0`).
-  Extract one `hashString(value): number` and let callers reduce.
+- **M — string-hash loop duplicated 3×. (FIXED)** `render/renderer.ts`
+  `hashString`, `render/textLayout.ts` `hashUnit`, and `ui/bubbleDialog.ts`
+  `defaultHue` now share `hashString` from `src/util/hash.ts` and reduce it
+  themselves.
 
-- **M — `defaultStorage()` duplicated 5×** (`game/searchHistory.ts:95`,
-  `analytics/analytics.ts:483`, `analytics/playerId.ts:59`,
-  `analytics/stats.ts:119`, `game/persistence.ts:571`). Four are identical;
-  `persistence.ts` returns a noop storage instead of `null`. Extract one
-  `getLocalStorage()`.
+- **M — `defaultStorage()` duplicated 5×. (FIXED)** All five now call
+  `getLocalStorage()` from `src/util/storage.ts` (`persistence.ts` keeps a thin
+  `defaultStorage()` wrapper that falls back to its noop storage).
 
 - **M — `isRecord` duplicated 5×. (FIXED)** It was defined in
   `data/schema.ts`, `data/validate.ts`, `analytics/stats.ts`,
@@ -290,64 +284,56 @@ unifying them is low-risk and high-value.
   inline in `scripts/analytics/fetch.ts`. All now import the single
   `src/util/guards.ts` copy.
 
-- **M — `applyWalls` (`physics/world.ts:387-395`) duplicates `clampToBounds`
-  (`physics/solver.ts:208-216`).** Byte-for-byte the same algorithm. Export one
-  and reuse.
+- **M — `applyWalls` (`physics/world.ts:387-395`) duplicated `clampToBounds`
+  (`physics/solver.ts:208-216`). (FIXED)** `clampToBounds` is now exported and
+  `applyWalls` is gone.
 
-- **M — `centerDistance` (`physics/world.ts:369-375`) duplicates `distance`
-  (`input/pinch.ts:26-28`).** `centerDistance(a, b)` is just
-  `distance(a.position, b.position)`.
+- **M — `centerDistance` (`physics/world.ts:369-375`) duplicated `distance`
+  (`input/pinch.ts:26-28`). (FIXED)** `distance`/`midpoint` moved to
+  `src/util/geometry.ts`; `centerDistance` is gone.
 
-- **M — `horizontalGap` vs `verticalGap` (`render/textLayout.ts:469-483`)** have
-  identical bodies; `verticalGap` only widens the parameter type. Collapse to
-  one `gapBetween`.
+- **M — `horizontalGap` vs `verticalGap` (`render/textLayout.ts:469-483`).
+  (FIXED)** Collapsed into one `gapBetween`.
 
 - **M — `findMergeTarget` (`world.ts:208-234`) and `updateOverlaps`
-  (`world.ts:346-367`)** run the same loop (compute `completedCategoryIds`, skip
-  self/completed, `centerDistance` + `isInMergeZone`). Extract one
-  `forEachMergeCandidate`.
+  (`world.ts:346-367`). (FIXED)** Both now call `forEachMergeCandidate`.
 
-- **M — `normalizeWord` (`scripts/analytics/analyze.ts:32-34`) duplicates
-  `normalizeItem` (`src/data/validate.ts:42-44`).** Both do
-  NFKC → trim → collapse → lowercase, and the dashboard *must* agree with the
-  validator on word identity. Import one. (Note: `game/search.ts:60`
-  `normalizeSearchText` is deliberately different — NFD + diacritic stripping —
-  and is *not* a duplicate.)
+- **M — `normalizeWord` (`scripts/analytics/analyze.ts:32-34`) duplicated
+  `normalizeItem` (`src/data/validate.ts:42-44`). (FIXED)** `analyze.ts` now
+  imports `normalizeItem`. (Note: `game/search.ts:60` `normalizeSearchText` is
+  deliberately different — NFD + diacritic stripping — and is *not* a duplicate.)
 
-- **M — `collectLeaves` (`analyze.ts:37-44`) duplicates `structureLeaves`
-  (`game/persistence.ts:472-475`).** Both flatten a `MergeNode` to ordered
-  string leaves.
+- **M — `collectLeaves` (`analyze.ts:37-44`) duplicated `structureLeaves`
+  (`game/persistence.ts:472-475`). (FIXED)** `structureLeaves` moved to
+  `game/mergeTree.ts`; both callers use it.
 
-- **L — `toNumber` is defined twice** (`scripts/analytics/fetch.ts:38-40` and
-  `analyze.ts:112-114`), byte-identical.
+- **L — `toNumber` was defined twice. (FIXED)** Now `src/analytics/parse.ts`.
 
-- **L — `parseMistakePair` (`fetch.ts:76-88`) ≈ `mistakePair`
-  (`analytics/stats.ts:162-171`); `stringList` (`fetch.ts:46-50`) ≈
-  `stringArray` (`stats.ts:139-149`).** Three near-identical "coerce untrusted
-  JSON" helpers across two layers.
+- **L — `parseMistakePair` ≈ `mistakePair`; `stringList` ≈ `stringArray`.
+  (FIXED)** Consolidated into `src/analytics/parse.ts` (`toNumber`,
+  `stringArray`, `mistakePair`).
 
 - **L — `MIN_DISTANCE` (`input/pinch.ts:20`) duplicates `MIN_PINCH_DISTANCE`
   (`input/pointer.ts:23`).**
 
-- **L — `isEditableTarget` (`ui/search.ts:516-520`) is re-implemented inline in
-  `hud.ts:137-143`** (and the `hud` copy omits the `isContentEditable` case).
+- **L — `isEditableTarget` (`ui/search.ts:516-520`) was re-implemented inline in
+  `hud.ts:137-143`. (FIXED)** Both now use the shared `isEditableTarget` in
+  `dom.ts` (so `hud` also handles `isContentEditable`).
 
-- **L — `clamp`-like helpers:** `clamp` (`render/camera.ts:256`), `ramp`
-  (`input/edgeScroll.ts:64`), `clampCenter` (`ui/searchLayout.ts:28`), and two
-  local `clamp`s in `scripts/analytics/render.ts:66,78`. Several are the same
-  `Math.min(max, Math.max(min, value))`.
+- **L — `clamp`-like helpers:** `clamp` (`render/camera.ts:256`) moved to
+  `src/util/geometry.ts`; `ramp` (`input/edgeScroll.ts:64`), `clampCenter`
+  (`ui/searchLayout.ts:28`), and the two local `clamp`s in
+  `scripts/analytics/render.ts:66,78` are deliberately different and stay.
 
-- **L — `categoryName` lookup duplicated** (`render/renderer.ts:487-492`,
-  `analytics/analytics.ts:437-442`, `game/progress.ts:55-57`, and inline in
-  `bubbleDialog`). Extract `categoryName(state, id)`.
+- **L — `categoryName` lookup duplicated. (FIXED)** Now `categoryName(state, id)`
+  in `src/game/lookup.ts`, used by `renderer`, `analytics`, and `progress`.
 
-- **L — `findBubble` duplicated** (`physics/world.ts:417-419`,
-  `render/renderer.ts:494-496`, and inline `state.bubbles.find(...)` in
-  `main.ts:185,238-239`, `analytics.ts:424-425`).
+- **L — `findBubble` duplicated. (FIXED)** Now `findBubbleById(bubbles, id)` in
+  `src/game/lookup.ts`, used by `merge`, `world`, `renderer`, `main`, and
+  `analytics`.
 
-- **L — backend constants duplicated** (`scripts/analytics/fetch.ts:9-10`
-  `DEFAULT_BASE_URL`/`STATS_PATH` vs `analytics/analytics.ts:20,23`
-  `PRODUCTION_BASE_URL`/`ANALYTICS_PATH`).
+- **L — backend constants duplicated. (FIXED)** Now `src/analytics/endpoint.ts`,
+  shared by `analytics.ts` and `scripts/analytics/fetch.ts`.
 
 - **L — test fixtures duplicated** (see §7): `makeCategories` ×4,
   `MemoryStorage` ×2, `bubblesOf` ×3, `makeBubble` ×4, `FakeContext` ×2,
@@ -355,20 +341,25 @@ unifying them is low-risk and high-value.
 
 ### Checklist
 
-- [ ] Create `src/ui/dom.ts` with `requireElement`, `focusableElements`,
-      `trapFocus`, and a `createModal` primitive; migrate all dialogs.
-- [ ] Create a shared `hashString` util; replace `hashString`/`hashUnit`/`defaultHue`.
-- [ ] Create a shared `getLocalStorage()`; replace all five `defaultStorage`s.
+- [x] Create `src/ui/dom.ts` with `requireElement`, `focusableElements`,
+      `trapFocus`, and a `createModal` primitive; migrate all dialogs. Also moved
+      `isEditableTarget`/`isButtonTarget` there and unified the focusable
+      selector (fixing the `confirmDialog` divergence).
+- [x] Create a shared `hashString` util; replace `hashString`/`hashUnit`/`defaultHue`.
+- [x] Create a shared `getLocalStorage()`; replace all five `defaultStorage`s.
 - [x] Create a shared `isRecord`; replace all five copies and the inline checks.
-- [ ] Export `clampToBounds` from `solver.ts` and delete `applyWalls`.
-- [ ] Move `distance`/`midpoint` to a shared module and delete `centerDistance`.
-- [ ] Collapse `horizontalGap`/`verticalGap` into one function.
-- [ ] Extract the shared merge-candidate loop in `world.ts`.
-- [ ] Import `normalizeItem` in `analyze.ts`; reuse `structureLeaves`.
-- [ ] Consolidate the JSON-coercion helpers (`toNumber`, `stringList`,
-      `parseMistakePair`) into one module.
-- [ ] Extract `categoryName(state, id)` and `findBubbleById(bubbles, id)`.
-- [ ] Share the backend URL constants between client and scripts.
+- [x] Export `clampToBounds` from `solver.ts` and delete `applyWalls`.
+- [x] Move `distance`/`midpoint` to a shared module and delete `centerDistance`.
+- [x] Collapse `horizontalGap`/`verticalGap` into one function.
+- [x] Extract the shared merge-candidate loop in `world.ts`.
+- [x] Import `normalizeItem` in `analyze.ts`; reuse `structureLeaves` (moved to
+      `mergeTree.ts`).
+- [x] Consolidate the JSON-coercion helpers (`toNumber`, `stringList`,
+      `parseMistakePair`) into `src/analytics/parse.ts`.
+- [x] Extract `categoryName(state, id)` and `findBubbleById(bubbles, id)` into
+      `src/game/lookup.ts`.
+- [x] Share the backend URL constants between client and scripts
+      (`src/analytics/endpoint.ts`).
 
 ---
 
@@ -448,16 +439,17 @@ pragmatic, but a few places mutate the same object from surprising directions.
   visibility idiom the dialogs' `focusableElements` already use. (No DOM test
   environment exists, so this is covered by inspection rather than a unit test.)
 
-- **M — `src/ui/wordDialog.ts:77-81` — dead Enter branch.** `event.target ===
-  element` can never be true because `element` is the non-focusable backdrop
-  `<div>`; keydown bubbles from the focused link. Remove the branch (and fix the
-  comment, §2), or make the backdrop focusable if Enter-to-close is intended.
+- **M — `src/ui/wordDialog.ts:77-81` — dead Enter branch. (FIXED)**
+  `event.target === element` could never be true because `element` is the
+  non-focusable backdrop `<div>`; keydown bubbles from the focused link. The
+  branch was removed when the dialog moved onto `createModal`, and the comment
+  now says only Escape/backdrop close the dialog.
 
-- **M — `src/ui/confirmDialog.ts:30-32` — duplicate DOM ids.** The
-  `id="confirm-dialog-title"`/`id="confirm-dialog-message"` are hard-coded, but
+- **M — `src/ui/confirmDialog.ts:30-32` — duplicate DOM ids. (FIXED)** The
+  `id="confirm-dialog-title"`/`id="confirm-dialog-message"` were hard-coded, but
   two confirm dialogs can coexist (`main.ts:94` new-game and `main.ts:320`
   update-available), producing duplicate ids and a mis-resolved accessible name.
-  Generate a unique id per instance.
+  `createConfirmDialog` now generates a unique id per instance via `uniqueId`.
 
 - **M — `src/render/renderer.ts:213-215,332` — divide-by-zero → `"Infinity"`.**
   `vibration / this.world.config.rejectVibrationDuration` (and the pulse
@@ -557,8 +549,8 @@ pragmatic, but a few places mutate the same object from surprising directions.
 ### Checklist
 
 - [x] Fix `hasOpenModal` so the hidden win screen no longer disables search (H).
-- [ ] Remove the dead Enter branch in `wordDialog` (and fix its comment).
-- [ ] Give `confirmDialog` unique element ids.
+- [x] Remove the dead Enter branch in `wordDialog` (and fix its comment).
+- [x] Give `confirmDialog` unique element ids.
 - [ ] Guard the effect-duration divisions in `renderer.ts`.
 - [ ] Fix the layout-cache key in `renderer.ts`.
 - [ ] Loosen `has_more` parsing and make `parseMistakePair` reject empty pairs.
@@ -753,13 +745,13 @@ issues are duplicated fixtures, a few weak assertions, and some `as` casts.
 | Priority | Item | Where |
 |---|---|---|
 | **H** | Search permanently disabled after "View board" **(done)** | `ui/search.ts:529`, `ui/winScreen.ts:237` |
-| M | Shared DOM helpers (`requireElement`, `focusableElements`, focus trap, modal) | `ui/*` |
+| M | Shared DOM helpers (`requireElement`, `focusableElements`, focus trap, modal) **(done)** | `ui/*` |
 | M | Split `analyze()` mega-function | `scripts/analytics/analyze.ts` |
 | M | Split `search.ts` into coordinator + arrows + history | `ui/search.ts` |
 | M | Type hole at the YAML boundary **(done)** | `data/schema.ts:29`, `data/validate.ts:48` |
-| M | Unify hash / `defaultStorage` / `clampToBounds` / `distance` | multiple |
+| M | Unify hash / `defaultStorage` / `clampToBounds` / `distance` **(done)** | multiple |
 | M | `bubbleDialog` writes state on open | `ui/bubbleDialog.ts:146` |
-| M | Duplicate confirm-dialog ids; dead `wordDialog` Enter branch | `ui/confirmDialog.ts`, `ui/wordDialog.ts` |
+| M | Duplicate confirm-dialog ids; dead `wordDialog` Enter branch **(done)** | `ui/confirmDialog.ts`, `ui/wordDialog.ts` |
 | M | `has_more` strictness; `parseMistakePair` empty pairs | `scripts/analytics/fetch.ts` |
 | M | Win-screen stats go stale on reuse | `ui/winScreen.ts` |
 | L | Weak test assertions; duplicated test fixtures | `tests/*` |
@@ -783,3 +775,17 @@ issues are duplicated fixtures, a few weak assertions, and some `as` casts.
       `analyze.ts`.
 - [x] Fix the H bug: `hasOpenModal()` now ignores modals hidden by a `[hidden]`
       ancestor, so the win screen no longer disables search after "View board".
+- [x] Extract `src/ui/dom.ts` (`requireElement`, `focusableElements`,
+      `trapFocus`, `createModal`, `isEditableTarget`, `isButtonTarget`,
+      `uniqueId`) and migrate the bubble/word/confirm dialogs plus `hud`,
+      `search`, and `winScreen`. This unified the focusable selector (fixing the
+      `confirmDialog` focus-trap divergence), gave confirm dialogs unique ids,
+      and removed the dead `wordDialog` Enter branch.
+- [x] Unify the small duplicated helpers: `hashString` (`util/hash.ts`),
+      `getLocalStorage` (`util/storage.ts`), `distance`/`midpoint`/`clamp`
+      (`util/geometry.ts`), `clampToBounds` (exported from `solver.ts`),
+      `gapBetween` (`textLayout.ts`), the merge-candidate loop
+      (`world.ts`), `normalizeItem`/`structureLeaves` reuse in `analyze.ts`,
+      `categoryName`/`findBubbleById` (`game/lookup.ts`), the JSON-coercion
+      helpers (`analytics/parse.ts`), and the backend constants
+      (`analytics/endpoint.ts`).

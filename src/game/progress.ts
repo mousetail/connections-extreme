@@ -1,3 +1,4 @@
+import { categoryName } from './lookup.ts'
 import type { Bubble, GameState } from './types.ts'
 
 export interface CategoryProgress {
@@ -52,15 +53,12 @@ export function categoryProgress(
   state: GameState,
   categoryId: string,
 ): CategoryProgress {
-  const category = state.enabledCategories.find(
-    (candidate) => candidate.id === categoryId,
-  )
   const total = countWordsByCategory(state).get(categoryId) ?? 0
   const filled = largestBubbleByCategory(state).get(categoryId) ?? 0
 
   return {
     categoryId,
-    name: category?.name ?? categoryId,
+    name: categoryName(state, categoryId),
     filled,
     total,
     complete: total > 0 && filled === total,

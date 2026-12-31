@@ -1,4 +1,5 @@
 import type { Vec2 } from '../game/types.ts'
+import { distance, midpoint } from '../util/geometry.ts'
 
 /** State captured when a two-finger pinch begins. */
 export interface PinchStart {
@@ -18,14 +19,6 @@ export interface PinchUpdate {
 
 /** Minimum separation used to keep the zoom factor finite. */
 const MIN_DISTANCE = 1
-
-export function midpoint(a: Vec2, b: Vec2): Vec2 {
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-}
-
-export function distance(a: Vec2, b: Vec2): number {
-  return Math.hypot(a.x - b.x, a.y - b.y)
-}
 
 /**
  * Resolve a pinch gesture into a zoom and a screen anchor.

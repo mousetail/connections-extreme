@@ -1,6 +1,7 @@
 import { MAX_ZOOM, MIN_ZOOM } from '../game/constants.ts'
 import type { Bubble, Vec2 } from '../game/types.ts'
 import type { Bounds } from '../physics/bounds.ts'
+import { clamp } from '../util/geometry.ts'
 
 /** Exponential easing rate for `focusOn`, in inverse seconds. */
 const FOCUS_SPEED = 10
@@ -251,8 +252,4 @@ export class Camera {
 
     return { x, y }
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { distance, midpoint, pinchUpdate } from '../src/input/pinch.ts'
+import { pinchUpdate } from '../src/input/pinch.ts'
+import { distance, midpoint } from '../src/util/geometry.ts'
 
 describe('pinch helpers', () => {
   it('computes the midpoint of two points', () => {

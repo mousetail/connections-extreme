@@ -1,6 +1,7 @@
 import type { CategoryConfig } from '../data/schema.ts'
 import { normalizeItem } from '../data/validate.ts'
 import { isRecord } from '../util/guards.ts'
+import { getLocalStorage } from '../util/storage.ts'
 import {
   BASE_BUBBLE_RADIUS,
   INITIAL_SPACING_FACTOR,
@@ -11,6 +12,7 @@ import {
   countLeaves,
   isMergeNode,
   structureFromWordIds,
+  structureLeaves,
 } from './mergeTree.ts'
 import type {
   Bubble,
@@ -471,11 +473,6 @@ function restoreStructure(
   return raw
 }
 
-function structureLeaves(node: MergeNode): string[] {
-  if (typeof node === 'string') return [node]
-  return node.flatMap(structureLeaves)
-}
-
 /** Create a single bubble for every configured word the save did not cover. */
 function addMissingWords(
   words: ReadonlyMap<string, Word>,
@@ -572,7 +569,7 @@ function placeNewBubbles(
 }
 
 function defaultStorage(): SaveStorage {
-  return typeof localStorage === 'undefined' ? noopStorage : localStorage
+  return getLocalStorage() ?? noopStorage
 }
 
 function isFiniteNumber(value: unknown): value is number {

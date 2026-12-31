@@ -12,6 +12,8 @@
  * whole items plus a `+N more` line.
  */
 
+import { hashString } from '../util/hash.ts'
+
 export interface TextMeasureContext {
   font: string
   measureText(text: string): { width: number }
@@ -192,7 +194,7 @@ function measureItem(
     tokens,
     widthFont,
     minFont: Math.min(baseMinFont, widthFont),
-    fontScale: 0.9 + 0.1 * hashUnit(`${index}:${word}`),
+    fontScale: 0.9 + 0.1 * ((hashString(`${index}:${word}`) >>> 0) / 4294967296),
   }
 }
 
@@ -318,7 +320,7 @@ function flowLayout(
     const gap =
       previous === undefined
         ? 0
-        : horizontalGap(previous.block, item.block, options)
+        : gapBetween(previous.block, item.block, options)
 
     if (
       previous !== undefined &&
@@ -344,7 +346,7 @@ function flowLayout(
     total += row.height
     const next = rows[index + 1]
     if (next !== undefined) {
-      total += verticalGap(row, next, options)
+      total += gapBetween(row, next, options)
     }
   }
 
@@ -364,7 +366,7 @@ function flowLayout(
       if (itemIndex > 0) {
         const previousItem = row.items[itemIndex - 1]
         if (previousItem !== undefined) {
-          cursorX += horizontalGap(previousItem.block, item.block, options)
+          cursorX += gapBetween(previousItem.block, item.block, options)
         }
       }
 
@@ -395,7 +397,7 @@ function flowLayout(
     cursorY += row.height
     const nextRow = rows[rowIndex + 1]
     if (nextRow !== undefined) {
-      cursorY += verticalGap(row, nextRow, options)
+      cursorY += gapBetween(row, nextRow, options)
     }
   }
 
@@ -472,15 +474,7 @@ function makeMoreBlock(
   }
 }
 
-function horizontalGap(
-  a: ItemBlock,
-  b: ItemBlock,
-  options: TextLayoutOptions,
-): number {
-  return Math.max(a.lineHeight, b.lineHeight) * options.itemGapFactor
-}
-
-function verticalGap(
+function gapBetween(
   a: { lineHeight: number },
   b: { lineHeight: number },
   options: TextLayoutOptions,
@@ -535,13 +529,4 @@ function wrapTokens(
 
 function fontFor(fontSize: number, options: TextLayoutOptions): string {
   return `${fontSize}px ${options.fontFamily}`
-}
-
-/** Deterministic value in [0, 1) derived from a string. */
-function hashUnit(value: string): number {
-  let hash = 0
-  for (let index = 0; index < value.length; index += 1) {
-    hash = (hash * 31 + value.charCodeAt(index)) | 0
-  }
-  return (hash >>> 0) / 4294967296
 }

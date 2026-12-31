@@ -1,7 +1,10 @@
 import { currentMerges } from '../game/mergeTree.ts'
+import { categoryName, findBubbleById } from '../game/lookup.ts'
 import { normalizeSearchText } from '../game/search.ts'
 import type { Bubble, GameState, MergeNode } from '../game/types.ts'
 import { isRecord } from '../util/guards.ts'
+import { getLocalStorage } from '../util/storage.ts'
+import { ANALYTICS_PATH, LOCAL_BASE_URL, PRODUCTION_BASE_URL } from './endpoint.ts'
 import { compressMerges } from './mergeCompression.ts'
 import { loadPlayerId, type PlayerIdStorage } from './playerId.ts'
 import {
@@ -17,14 +20,7 @@ import {
 import type { AnalyticsPayload, AnalyticsStats, MistakePair } from './types.ts'
 import { GIT_COMMIT } from './version.ts'
 
-/** Path of the analytics endpoint on the shared backend. */
-export const ANALYTICS_PATH = '/20x20-stats'
-
-/** Production backend origin. */
-export const PRODUCTION_BASE_URL = 'https://fractal-hash-backend.mousetail.nl'
-
-/** Local backend origin used during development. */
-export const LOCAL_BASE_URL = 'http://localhost:8080'
+export { ANALYTICS_PATH, LOCAL_BASE_URL, PRODUCTION_BASE_URL }
 
 /**
  * Chance of pinging when a merge does not combine two groups.
@@ -245,8 +241,8 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
   const {
     state,
     reset = false,
-    storage = defaultStorage(),
-    playerStorage = defaultPlayerStorage(),
+    storage = getLocalStorage(),
+    playerStorage = getLocalStorage(),
     random = Math.random,
     fetchImpl = globalThis.fetch,
     endpoint = analyticsEndpoint(),
@@ -422,8 +418,8 @@ function mistakePairFor(
   aId: string,
   bId: string,
 ): MistakePair | null {
-  const dragged = state.bubbles.find((bubble) => bubble.id === aId)
-  const target = state.bubbles.find((bubble) => bubble.id === bId)
+  const dragged = findBubbleById(state.bubbles, aId)
+  const target = findBubbleById(state.bubbles, bId)
   if (dragged === undefined || target === undefined) return null
 
   return {
@@ -432,14 +428,6 @@ function mistakePairFor(
     draggedWords: bubbleWords(state, dragged),
     targetWords: bubbleWords(state, target),
   }
-}
-
-/** The display name of a category, falling back to its id when unknown. */
-function categoryName(state: GameState, categoryId: string): string {
-  return (
-    state.enabledCategories.find((category) => category.id === categoryId)
-      ?.name ?? categoryId
-  )
 }
 
 /** The texts of a bubble's words, in merge order. */
@@ -481,24 +469,4 @@ function categoryNamesFor(
   }
 
   return result
-}
-
-function defaultStorage(): AnalyticsStorage | null {
-  try {
-    return typeof globalThis.localStorage === 'undefined'
-      ? null
-      : globalThis.localStorage
-  } catch {
-    return null
-  }
-}
-
-function defaultPlayerStorage(): PlayerIdStorage | null {
-  try {
-    return typeof globalThis.localStorage === 'undefined'
-      ? null
-      : globalThis.localStorage
-  } catch {
-    return null
-  }
 }

@@ -9,6 +9,9 @@ const FOCUS_SPEED = 10
 /** Distance at which a focus animation snaps to its target, in world units. */
 const FOCUS_SNAP_DISTANCE = 0.5
 
+/** Zoom difference at which a focus animation snaps to its target. */
+const FOCUS_SNAP_ZOOM = 0.001
+
 /**
  * World ↔ screen transform with pan, zoom, and clamping to the world bounds.
  *
@@ -192,7 +195,7 @@ export class Camera {
       Math.hypot(target.x - this.x, target.y - this.y) < FOCUS_SNAP_DISTANCE
     const zoomClose =
       this.focusZoom === null ||
-      Math.abs(this.focusZoom - this.zoom) < 0.001
+      Math.abs(this.focusZoom - this.zoom) < FOCUS_SNAP_ZOOM
 
     if (positionClose && zoomClose) {
       this.x = target.x

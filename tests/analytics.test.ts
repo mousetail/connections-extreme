@@ -25,7 +25,6 @@ import {
 } from '../src/analytics/stats.ts'
 import type { AnalyticsStats } from '../src/analytics/types.ts'
 import { GIT_COMMIT } from '../src/analytics/version.ts'
-import type { CategoryConfig } from '../src/data/schema.ts'
 import { createGame } from '../src/game/createGame.ts'
 import {
   countLeaves,
@@ -35,26 +34,11 @@ import {
 } from '../src/game/mergeTree.ts'
 import { tryMerge } from '../src/game/merge.ts'
 import type { GameState } from '../src/game/types.ts'
+import { makeCategory, MemoryStorage, mockFetch, type FetchLike } from './helpers/index.ts'
 import { must } from './support.ts'
 
-class MemoryStorage {
-  private readonly data = new Map<string, string>()
-
-  getItem(key: string): string | null {
-    return this.data.get(key) ?? null
-  }
-
-  setItem(key: string, value: string): void {
-    this.data.set(key, value)
-  }
-}
-
-function makeCategories(items: string[]): CategoryConfig[] {
-  return [{ id: 'category', name: 'Category', enabled: true, items }]
-}
-
 function makeState(items: string[]): GameState {
-  return createGame({ categories: makeCategories(items), seed: 1, now: 0 })
+  return createGame({ categories: [makeCategory(items)], seed: 1, now: 0 })
 }
 
 function makeTwoCategoryState(): GameState {
@@ -227,8 +211,6 @@ describe('buildPayload', () => {
     })
   })
 
-
-
   it('compresses merges against the given base', () => {
     const state = makeState(['a', 'b', 'c', 'd'])
     const a = bubbleFor(state, 'a')
@@ -248,13 +230,6 @@ describe('buildPayload', () => {
 
     expect(payload.merges).toEqual([[0], [1]])
     expect(payload.mergeBaseCursor).toBe('42')
-  })
-})
-
-describe('GIT_COMMIT', () => {
-  it('is a non-empty string', () => {
-    expect(typeof GIT_COMMIT).toBe('string')
-    expect(GIT_COMMIT.length).toBeGreaterThan(0)
   })
 })
 
@@ -282,7 +257,7 @@ describe('submitAnalytics', () => {
 
     const result = await submitAnalytics(
       payload,
-      fetchMock as unknown as typeof fetch,
+      mockFetch(fetchMock),
       'https://example.test/20x20-stats',
     )
 
@@ -305,7 +280,7 @@ describe('submitAnalytics', () => {
 
     const result = await submitAnalytics(
       buildPayload(makeState(['a']), stats()),
-      fetchMock as unknown as typeof fetch,
+      mockFetch(fetchMock),
     )
 
     expect(result).toEqual({ outcome: 'ok', cursor: '1234' })
@@ -316,17 +291,17 @@ describe('submitAnalytics', () => {
 
     const badRequest = vi.fn().mockResolvedValue(new Response(null, { status: 400 }))
     await expect(
-      submitAnalytics(payload, badRequest as unknown as typeof fetch),
+      submitAnalytics(payload, mockFetch(badRequest)),
     ).resolves.toEqual({ outcome: 'rejected', cursor: null })
 
     const serverError = vi.fn().mockResolvedValue(new Response(null, { status: 500 }))
     await expect(
-      submitAnalytics(payload, serverError as unknown as typeof fetch),
+      submitAnalytics(payload, mockFetch(serverError)),
     ).resolves.toEqual({ outcome: 'error', cursor: null })
 
     const failing = vi.fn().mockRejectedValue(new Error('offline'))
     await expect(
-      submitAnalytics(payload, failing as unknown as typeof fetch),
+      submitAnalytics(payload, mockFetch(failing)),
     ).resolves.toEqual({ outcome: 'error', cursor: null })
   })
 })
@@ -568,7 +543,7 @@ describe('createAnalytics', () => {
       storage: new MemoryStorage(),
       playerStorage: new MemoryStorage(),
       random: () => 0.99,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: mockFetch(fetchMock),
       endpoint: 'https://example.test/20x20-stats',
     })
 
@@ -592,7 +567,7 @@ describe('createAnalytics', () => {
       storage: new MemoryStorage(),
       playerStorage: new MemoryStorage(),
       random: () => 0.9,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: mockFetch(fetchMock),
       endpoint: 'https://example.test/20x20-stats',
     })
 
@@ -610,7 +585,7 @@ describe('createAnalytics', () => {
       storage: new MemoryStorage(),
       playerStorage: new MemoryStorage(),
       random: () => 0.9,
-      fetchImpl: never as unknown as typeof fetch,
+      fetchImpl: mockFetch(never),
     })
     quiet.recordMerge(1, 1)
     expect(never).not.toHaveBeenCalled()
@@ -621,7 +596,7 @@ describe('createAnalytics', () => {
       storage: new MemoryStorage(),
       playerStorage: new MemoryStorage(),
       random: () => 0.1,
-      fetchImpl: always as unknown as typeof fetch,
+      fetchImpl: mockFetch(always),
     })
     loud.recordMerge(1, 1)
     expect(always).toHaveBeenCalledTimes(1)
@@ -724,7 +699,7 @@ describe('recordMistake', () => {
       storage: new MemoryStorage(),
       playerStorage: new MemoryStorage(),
       random: () => 0.1,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: mockFetch(fetchMock),
       endpoint: 'https://example.test/20x20-stats',
     })
 
@@ -748,7 +723,7 @@ describe('recordMistake', () => {
       storage: new MemoryStorage(),
       playerStorage: new MemoryStorage(),
       random: () => 0.9,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: mockFetch(fetchMock),
     })
 
     analytics.recordMistake(permit.id, apple.id)
@@ -843,7 +818,7 @@ describe('recordCategoryName', () => {
       storage: new MemoryStorage(),
       playerStorage: new MemoryStorage(),
       random: () => 0.5,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: mockFetch(fetchMock),
       endpoint: 'https://example.test/20x20-stats',
     })
     analytics.recordCategoryName('category')
@@ -888,13 +863,13 @@ describe('merge compression', () => {
     merge(state, must(groups[0]).id, must(groups[1]).id)
   }
 
-  function recorder(state: GameState, fetchMock: ReturnType<typeof vi.fn>) {
+  function recorder(state: GameState, fetchMock: FetchLike) {
     return createAnalytics({
       state,
       storage: new MemoryStorage(),
       playerStorage: new MemoryStorage(),
       random: () => 0.99,
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      fetchImpl: mockFetch(fetchMock),
       endpoint: 'https://example.test/20x20-stats',
     })
   }

@@ -1,5 +1,5 @@
 import { categoryName } from './lookup.ts'
-import type { Bubble, GameState } from './types.ts'
+import type { GameState } from './types.ts'
 
 export interface CategoryProgress {
   categoryId: string
@@ -18,11 +18,6 @@ export interface GameProgress {
   completedWords: number
   totalWords: number
   complete: boolean
-}
-
-/** Number of words in a bubble. */
-export function wordCount(bubble: Bubble): number {
-  return bubble.wordIds.length
 }
 
 /** Count the words belonging to each category. */

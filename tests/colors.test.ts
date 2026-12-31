@@ -1,22 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { WORDS_PER_CATEGORY } from '../src/game/constants.ts'
-import type { Bubble } from '../src/game/types.ts'
 import { borderColor, bubbleBorderColor } from '../src/render/colors.ts'
+import { makeBubble } from './helpers/index.ts'
 import { must } from './support.ts'
-
-function makeBubble(hue: number | null, wordCount: number): Bubble {
-  return {
-    id: 'bubble',
-    categoryId: 'category',
-    wordIds: Array.from({ length: wordCount }, (_, index) => `word-${index}`),
-    position: { x: 0, y: 0 },
-    radius: 22,
-    label: null,
-    hue,
-    hueManual: false,
-    revealed: false,
-  }
-}
 
 function saturationOf(color: string): number {
   const match = /hsl\(\d+, ([\d.]+)%/.exec(color)
@@ -43,7 +29,12 @@ describe('borderColor', () => {
   })
 
   it('reads the hue and word count from a bubble', () => {
-    expect(bubbleBorderColor(makeBubble(200, 10))).toBe(borderColor(200, 10))
-    expect(bubbleBorderColor(makeBubble(null, 10))).toBe('#000000')
+    // 10 of 20 words is half progress, so saturation is 20 + 80 * 0.5 = 60%.
+    expect(bubbleBorderColor(makeBubble({ hue: 200, wordCount: 10 }))).toBe(
+      'hsl(200, 60%, 45%)',
+    )
+    expect(bubbleBorderColor(makeBubble({ hue: null, wordCount: 10 }))).toBe(
+      '#000000',
+    )
   })
 })

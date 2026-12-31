@@ -7,6 +7,9 @@ import {
 } from '../src/ui/searchLayout.ts'
 import { must } from './support.ts'
 
+/** Spacing between arrows that share a direction (private to searchLayout). */
+const ARROW_SPACING = 34
+
 describe('edgePoint', () => {
   it('intersects the right edge', () => {
     expect(edgePoint(400, 300, 1000, 0, 350, 250)).toEqual({
@@ -66,8 +69,10 @@ describe('spreadArrows', () => {
     expect(spread).toHaveLength(2)
     expect(must(spread[0]).x).toBeCloseTo(100)
     expect(must(spread[1]).x).toBeCloseTo(100)
-    expect(must(spread[0]).y).toBeCloseTo(100 - 17)
-    expect(must(spread[1]).y).toBeCloseTo(100 + 17)
+    // The two arrows are pushed apart by one arrow spacing, centred on 100.
+    expect(must(spread[1]).y - must(spread[0]).y).toBeCloseTo(ARROW_SPACING)
+    expect(must(spread[0]).y).toBeCloseTo(100 - ARROW_SPACING / 2)
+    expect(must(spread[1]).y).toBeCloseTo(100 + ARROW_SPACING / 2)
   })
 
   it('does not move arrows pointing in different directions', () => {

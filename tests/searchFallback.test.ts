@@ -1,30 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { SearchResult } from '../src/game/search.ts'
-import type { Bubble } from '../src/game/types.ts'
-import {
-  lastMatchFallback,
-  type LastMatch,
-} from '../src/ui/searchFallback.ts'
-
-function makeResult(text: string): SearchResult {
-  const bubble: Bubble = {
-    id: text,
-    categoryId: 'category',
-    wordIds: ['word'],
-    position: { x: 0, y: 0 },
-    radius: 22,
-    label: null,
-    hue: null,
-    hueManual: false,
-    revealed: false,
-  }
-
-  return { bubble, matchedText: text, labelMatch: false }
-}
-
-function makeLastMatch(text: string, query: string): LastMatch {
-  return { result: makeResult(text), query }
-}
+import { lastMatchFallback } from '../src/ui/searchFallback.ts'
+import { makeLastMatch, makeResult } from './helpers/index.ts'
 
 describe('lastMatchFallback', () => {
   it('uses the last match when the query is extended into a typo', () => {

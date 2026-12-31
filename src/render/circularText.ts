@@ -42,19 +42,12 @@ export interface CircularGlyph {
   y: number
   /** Rotation in radians. */
   angle: number
-  fontSize: number
 }
 
 export interface CircularTextLayout {
   glyphs: CircularGlyph[]
-  /** Number of items hidden behind the `+N more` text. */
-  overflow: number
   /** Font size used for the glyphs, in world units. */
   fontSize: number
-  /** Ring width in world units. */
-  ringWidth: number
-  /** Inner radius of the ring (the white interior). */
-  innerRadius: number
   /** Start angle of the text, for drawing a background pill. */
   startAngle: number
   /** End angle of the text, for drawing a background pill. */
@@ -86,15 +79,11 @@ export function layoutCircularText(
   options: CircularTextOptions = DEFAULT_CIRCULAR_TEXT,
 ): CircularTextLayout {
   const ringWidth = radius * options.ringWidthFactor
-  const innerRadius = radius - ringWidth
 
   if (words.length === 0) {
     return {
       glyphs: [],
-      overflow: 0,
       fontSize: options.minFontSize,
-      ringWidth,
-      innerRadius,
       startAngle: 0,
       endAngle: 0,
       radius: radius - ringWidth / 2,
@@ -127,7 +116,7 @@ export function layoutCircularText(
     // "+N more" instead.
     const bands = options.maxBands
     const fontSize = options.minFontSize
-    const overflowResult = layoutWithOverflow(
+    const placements = layoutWithOverflow(
       ctx,
       words,
       unitWidths,
@@ -138,12 +127,10 @@ export function layoutCircularText(
       options,
     )
     return buildLayout(
-      generateGlyphs(ctx, overflowResult.placements, fontSize, options),
-      overflowResult.placements,
-      overflowResult.overflow,
+      generateGlyphs(ctx, placements, fontSize, options),
+      placements,
       fontSize,
       ringWidth,
-      innerRadius,
       radius,
     )
   }
@@ -162,10 +149,8 @@ export function layoutCircularText(
   return buildLayout(
     generateGlyphs(ctx, placements, bestFont, options),
     placements,
-    0,
     bestFont,
     ringWidth,
-    innerRadius,
     radius,
   )
 }
@@ -173,10 +158,8 @@ export function layoutCircularText(
 function buildLayout(
   glyphs: CircularGlyph[],
   placements: readonly BandPlacement[],
-  overflow: number,
   fontSize: number,
   ringWidth: number,
-  innerRadius: number,
   radius: number,
 ): CircularTextLayout {
   const first = placements[0]
@@ -184,10 +167,7 @@ function buildLayout(
 
   return {
     glyphs,
-    overflow,
     fontSize,
-    ringWidth,
-    innerRadius,
     startAngle: -Math.PI / 2 - totalAngle / 2,
     endAngle: -Math.PI / 2 + totalAngle / 2,
     radius: first === undefined ? radius - ringWidth / 2 : first.radius,
@@ -316,7 +296,7 @@ function layoutWithOverflow(
   radius: number,
   ringWidth: number,
   options: CircularTextOptions,
-): { placements: BandPlacement[]; overflow: number } {
+): BandPlacement[] {
   ctx.font = fontFor(1, options)
   const total = words.length
 
@@ -336,12 +316,10 @@ function layoutWithOverflow(
       ringWidth,
       options,
     )
-    if (placements !== null) {
-      return { placements, overflow }
-    }
+    if (placements !== null) return placements
   }
 
-  return { placements: [], overflow: total }
+  return []
 }
 
 /** Turn band placements into positioned, rotated glyphs. */
@@ -373,7 +351,6 @@ function generateGlyphs(
             x: band.radius * Math.cos(centerAngle),
             y: band.radius * Math.sin(centerAngle),
             angle: centerAngle + Math.PI / 2,
-            fontSize,
           })
         }
 

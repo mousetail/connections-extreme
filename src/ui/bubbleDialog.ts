@@ -1,7 +1,6 @@
 import { WORDS_PER_CATEGORY } from '../game/constants.ts'
 import type { Bubble } from '../game/types.ts'
 import { borderColor } from '../render/colors.ts'
-import { hashString } from '../util/hash.ts'
 import { createModal, requireElement } from './dom.ts'
 
 /** Evenly spaced hues offered by the colour swatches. */
@@ -96,9 +95,9 @@ export function createBubbleDialog(
   labelInput.value = bubble.label ?? ''
   const originalHue = bubble.hue
   const originalHueManual = bubble.hueManual === true
-  let hue = bubble.hue ?? defaultHue(bubble)
+  let hue = bubble.hue
   let hueManual = originalHueManual
-  let selected = closestSwatch(hue)
+  let selected = hue === null ? -1 : closestSwatch(hue)
 
   // A completed category cannot be recoloured, so its colour picker is hidden
   // and the dialog leaves the existing hue untouched.
@@ -151,11 +150,6 @@ export function createBubbleDialog(
 
   updateSwatches()
 
-  // A group without a hue (for example from an older save) gets the stable
-  // default shown in the dialog, so the preview and the bubble agree. A
-  // completed category keeps whatever hue it already has.
-  if (bubble.hue === null && !isFull) emit()
-
   labelInput.addEventListener('input', () => emit())
 
   revealButton.addEventListener('click', () => {
@@ -182,13 +176,7 @@ export function createBubbleDialog(
   }
 }
 
-/** Index of the swatch closest to `hue`. */
 function closestSwatch(hue: number): number {
   const normalized = ((hue % 360) + 360) % 360
   return Math.round(normalized / 45) % SWATCH_HUES.length
-}
-
-/** Stable default hue for a bubble that has not been coloured yet. */
-function defaultHue(bubble: Bubble): number {
-  return Math.abs(hashString(bubble.id)) % 360
 }

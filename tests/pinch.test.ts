@@ -36,14 +36,14 @@ describe('pinch helpers', () => {
     expect(update.screenPoint).toEqual({ x: 100, y: 50 })
   })
 
-  it('stays finite when the fingers touch', () => {
+  it('clamps the zoom when the fingers touch', () => {
     const update = pinchUpdate(
       { distance: 0, zoom: 1 },
       { x: 10, y: 10 },
       { x: 10, y: 10 },
     )
 
-    expect(Number.isFinite(update.zoom)).toBe(true)
-    expect(update.zoom).toBeGreaterThan(0)
+    // Both finger distances clamp to MIN_DISTANCE = 1, so the zoom is unchanged.
+    expect(update.zoom).toBeCloseTo(1)
   })
 })

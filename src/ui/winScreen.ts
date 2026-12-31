@@ -62,7 +62,8 @@ const WIN_SCREEN_LINKS: readonly WinScreenLink[] = [
 
 export interface WinScreenOptions {
   state: GameState
-  stats: AnalyticsStats
+  /** Current analytics counters; read on every render so reuse stays fresh. */
+  stats(): AnalyticsStats
   onNewGame(): void
   /** URL included in the copied result. Defaults to the current page. */
   url?: string
@@ -75,7 +76,6 @@ export interface WinScreen {
   focus(): void
   hide(): void
   show(): void
-  isVisible(): boolean
 }
 
 /**
@@ -83,7 +83,7 @@ export interface WinScreen {
  * compared with the median player, and a shareable result.
  */
 export function createWinScreen(options: WinScreenOptions): WinScreen {
-  const { state, stats } = options
+  const { state } = options
 
   const element = document.createElement('div')
   element.className = 'win-backdrop'
@@ -185,16 +185,6 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
     linksList.append(renderLink(link))
   }
 
-  const completionMerges = latestCompletionMerges(state)
-  subtitle.textContent =
-    completionMerges === null
-      ? `All ${state.enabledCategories.length} categories completed`
-      : `All ${state.enabledCategories.length} categories completed in ${completionMerges} merges`
-  mergesValue.textContent = String(totalMergeCount(state))
-  mistakesValue.textContent = String(state.mistakes)
-  dragsValue.textContent = String(stats.dragsWithoutMerge)
-  searchesValue.textContent = String(stats.searches)
-
   let medians: CategoryMedians | null = null
   let medianState: 'loading' | 'loaded' | 'unavailable' = 'loading'
 
@@ -218,7 +208,25 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
     }
   }
 
-  renderTimeline()
+  const renderStats = (): void => {
+    const stats = options.stats()
+    const completionMerges = latestCompletionMerges(state)
+    subtitle.textContent =
+      completionMerges === null
+        ? `All ${state.enabledCategories.length} categories completed`
+        : `All ${state.enabledCategories.length} categories completed in ${completionMerges} merges`
+    mergesValue.textContent = String(totalMergeCount(state))
+    mistakesValue.textContent = String(state.mistakes)
+    dragsValue.textContent = String(stats.dragsWithoutMerge)
+    searchesValue.textContent = String(stats.searches)
+  }
+
+  const render = (): void => {
+    renderStats()
+    renderTimeline()
+  }
+
+  render()
 
   const loadMedians =
     options.fetchMedians ?? (() => fetchCategoryMedians())
@@ -237,6 +245,10 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
 
   const hide = (): void => {
     element.hidden = true
+    // The focused control is now hidden; drop focus so it does not linger on it.
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+    }
   }
 
   hideButton.addEventListener('click', hide)
@@ -244,7 +256,11 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
 
   let statusTimer: number | undefined
   copyButton.addEventListener('click', () => {
-    const text = formatShareText(state, stats, options.url ?? currentPageUrl())
+    const text = formatShareText(
+      state,
+      options.stats(),
+      options.url ?? currentPageUrl(),
+    )
 
     void copyToClipboard(text).then((copied) => {
       copyStatus.textContent = copied
@@ -265,9 +281,7 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
     hide,
     show(): void {
       element.hidden = false
-    },
-    isVisible(): boolean {
-      return !element.hidden
+      render()
     },
   }
 }
@@ -328,7 +342,9 @@ function renderTimelineRow(
   const medianText =
     entry.medianMerges === null ? '' : `Median ${entry.medianMerges}`
   const completedText = entry.medianCompletedPlayers === null ? '' : `${entry.medianCompletedPlayers} player${entry.medianCompletedPlayers > 1 ? 's' : ''} completed this category`
-  times.textContent = [yourText, medianText, completedText].filter(i=>i!=='').join(' · ')
+  times.textContent = [yourText, medianText, completedText]
+    .filter((text) => text !== '')
+    .join(' · ')
 
   if (entry.medianSampleSize !== null && entry.medianSampleSize > 0) {
     const completed = entry.medianCompletedPlayers ?? 0

@@ -19,13 +19,20 @@ export interface BubbleEffect {
   pulse: number
 }
 
+/** Normalized progress of a bubble's merge/reject animation, in `[0, 1]`. */
+export interface BubbleEffectProgress {
+  /** Vibration progress; `0` when the bubble is not vibrating. */
+  vibration: number
+  /** Pulse progress; `0` when the bubble is not pulsing. */
+  pulse: number
+}
+
 /**
  * Mutable physics layer around a `GameState`.
  *
- * Positions are solved with position-based constraint relaxation instead of a
- * continuous force simulation. The solver runs only when something changes
- * (startup, drop, merge, rejection), so a resting board is completely inert and
- * never jitters. Bubbles then ease smoothly toward their solved targets.
+ * The solver (`solver.ts`) runs only when something changes (startup, drop,
+ * merge, rejection), so a resting board is completely inert and never jitters.
+ * Bubbles then ease smoothly toward their solved targets.
  *
  * Bubbles keep a preferred surface gap of 2–3 default radii. The gap is based
  * on the default radius, so it does not grow when a bubble merges and the board
@@ -34,6 +41,10 @@ export interface BubbleEffect {
  * While a bubble is being dragged the rest of the board is frozen. The dragged
  * bubble follows the pointer directly, so the bubble you are aiming at cannot
  * drift away. The solver redistributes only after the drop.
+ *
+ * The world writes `bubble.position` on the shared `GameState` bubbles in
+ * place; the renderer and persistence read those same objects, so there is no
+ * separate position store to keep in sync.
  */
 export class PhysicsWorld {
   readonly state: GameState
@@ -104,7 +115,7 @@ export class PhysicsWorld {
    * possible (useful when the target is smaller than the dragged bubble).
    */
   getOverlapIds(): ReadonlySet<string> {
-    return this.overlapIds
+    return new Set(this.overlapIds)
   }
 
   startDrag(bubbleId: string, target: Vec2): void {
@@ -168,13 +179,25 @@ export class PhysicsWorld {
     this.solve(false)
   }
 
-  getEffect(bubbleId: string): BubbleEffect | undefined {
-    return this.effects.get(bubbleId)
+  /**
+   * Vibration and pulse progress in `[0, 1]` for every bubble with an active
+   * effect, keyed by bubble id. The renderer reads this from `RenderState` so it
+   * does not need the physics config.
+   */
+  getEffectProgress(): ReadonlyMap<string, BubbleEffectProgress> {
+    const progress = new Map<string, BubbleEffectProgress>()
+    for (const [id, effect] of this.effects) {
+      progress.set(id, {
+        vibration: fraction(effect.vibration, this.config.rejectVibrationDuration),
+        pulse: fraction(effect.pulse, this.config.mergePulseDuration),
+      })
+    }
+    return progress
   }
 
   /** Start the pulse animation for a successful merge and redistribute. */
   onMerge(bubbleId: string): void {
-    this.addEffect(bubbleId, this.config.mergePulseDuration, 0)
+    this.addEffect(bubbleId, { pulse: this.config.mergePulseDuration })
     this.solve(false)
   }
 
@@ -183,8 +206,8 @@ export class PhysicsWorld {
    * dragged bubble is pushed clear of the target and its neighbours.
    */
   onReject(aId: string, bId: string): void {
-    this.addEffect(aId, 0, this.config.rejectVibrationDuration)
-    this.addEffect(bId, 0, this.config.rejectVibrationDuration)
+    this.addEffect(aId, { vibration: this.config.rejectVibrationDuration })
+    this.addEffect(bId, { vibration: this.config.rejectVibrationDuration })
     this.solve(false)
   }
 
@@ -396,13 +419,20 @@ export class PhysicsWorld {
     }
   }
 
-  private addEffect(bubbleId: string, pulse: number, vibration: number): void {
-    const effect = this.effects.get(bubbleId)
-    if (effect === undefined) {
+  private addEffect(bubbleId: string, effect: Partial<BubbleEffect>): void {
+    const pulse = effect.pulse ?? 0
+    const vibration = effect.vibration ?? 0
+    const current = this.effects.get(bubbleId)
+    if (current === undefined) {
       this.effects.set(bubbleId, { pulse, vibration })
       return
     }
-    effect.pulse = Math.max(effect.pulse, pulse)
-    effect.vibration = Math.max(effect.vibration, vibration)
+    current.pulse = Math.max(current.pulse, pulse)
+    current.vibration = Math.max(current.vibration, vibration)
   }
+}
+
+/** `value / total`, or `0` when `total` is `0` (avoids `Infinity`/`NaN`). */
+function fraction(value: number, total: number): number {
+  return total > 0 ? value / total : 0
 }

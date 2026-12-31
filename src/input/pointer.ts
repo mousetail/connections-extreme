@@ -94,9 +94,10 @@ export class PointerController {
       draggedId: this.world.draggedId,
       editingId: this.editingId,
       dialogRect: this.dialogRect,
-      hintIds: this.hintIds,
-      searchIds: this.searchIds,
+      hintIds: new Set(this.hintIds),
+      searchIds: new Set(this.searchIds),
       overlapIds: this.world.getOverlapIds(),
+      effects: this.world.getEffectProgress(),
     }
   }
 
@@ -296,12 +297,6 @@ export class PointerController {
     const bubble = this.world.findBubbleAt(this.camera.screenToWorld(screen))
     if (bubble === null) return
 
-    if (this.mode === 'drag') {
-      const draggedId = this.world.endDrag()
-      this.canvas.classList.remove('dragging')
-      if (draggedId !== null) this.world.resolve()
-    }
-
     this.mode = 'idle'
     this.pendingBubbleId = null
     this.callbacks.onBubbleDoubleClick(bubble.id)
@@ -318,6 +313,7 @@ export class PointerController {
       this.pendingBubbleId = bubble.id
     } else {
       this.mode = 'pan'
+      this.hoveredId = null
       this.canvas.classList.add('panning')
     }
   }
@@ -362,6 +358,7 @@ export class PointerController {
     this.mode = 'pinch'
     this.pointerId = null
     this.pendingBubbleId = null
+    this.hoveredId = null
   }
 
   private updatePinch(): void {

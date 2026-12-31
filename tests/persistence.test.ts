@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { CategoryConfig } from '../src/data/schema.ts'
 import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
 import { createGame } from '../src/game/createGame.ts'
 import { tryMerge } from '../src/game/merge.ts'
@@ -13,51 +12,13 @@ import {
   type SaveStorage,
 } from '../src/game/persistence.ts'
 import { PhysicsWorld } from '../src/physics/world.ts'
-import { must, pair, quad, savedBubbles, stringArray } from './support.ts'
-
-class MemoryStorage implements SaveStorage {
-  private readonly data = new Map<string, string>()
-
-  getItem(key: string): string | null {
-    return this.data.get(key) ?? null
-  }
-
-  setItem(key: string, value: string): void {
-    this.data.set(key, value)
-  }
-
-  removeItem(key: string): void {
-    this.data.delete(key)
-  }
-}
-
-function makeCategories(
-  categoryCount: number,
-  itemsPerCategory: number,
-): CategoryConfig[] {
-  return Array.from({ length: categoryCount }, (_, categoryIndex) => ({
-    id: `category-${categoryIndex}`,
-    name: `Category ${categoryIndex}`,
-    enabled: true,
-    items: Array.from(
-      { length: itemsPerCategory },
-      (_, itemIndex) => `item-${categoryIndex}-${itemIndex}`,
-    ),
-  }))
-}
-
-function bubblesOf(
-  state: ReturnType<typeof createGame>,
-  categoryId: string,
-) {
-  return state.bubbles.filter((bubble) => bubble.categoryId === categoryId)
-}
-
-function readSaved(storage: MemoryStorage): Record<string, unknown> {
-  const raw = storage.getItem(SAVE_KEY)
-  if (raw === null) throw new Error('expected a saved game')
-  return JSON.parse(raw) as Record<string, unknown>
-}
+import {
+  bubblesOf,
+  makeCategories,
+  MemoryStorage,
+  readSavedBubbles,
+} from './helpers/index.ts'
+import { must, pair, quad, stringArray } from './support.ts'
 
 function textsOf(
   state: NonNullable<ReturnType<typeof loadGame>>,
@@ -144,8 +105,7 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const saved = readSaved(storage)
-    const bubbles = savedBubbles(saved)
+    const { saved, bubbles } = readSavedBubbles(storage)
     for (const bubble of bubbles) delete bubble.structure
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
@@ -177,7 +137,7 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const saved = readSaved(storage)
+    const { saved } = readSavedBubbles(storage)
     saved.version = SAVE_VERSION + 1
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
@@ -222,29 +182,39 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const expanded = makeCategories(1, 26)
+    const expanded = makeCategories(1, 30)
     const restored = loadGame(expanded, storage)
 
     expect(restored).not.toBeNull()
     if (restored === null) return
 
-    const added = restored.bubbles.find(
-      (bubble) => textsOf(restored, bubble.id)[0] === 'item-0-25',
+    const addedTexts = new Set(
+      Array.from({ length: 5 }, (_, index) => `item-0-${25 + index}`),
     )
-    expect(added).toBeDefined()
-    if (added === undefined) return
+    const added = restored.bubbles.filter((bubble) =>
+      addedTexts.has(textsOf(restored, bubble.id)[0] ?? ''),
+    )
+    expect(added).toHaveLength(5)
 
-    const existing = restored.bubbles.filter((bubble) => bubble !== added)
+    const existing = restored.bubbles.filter((bubble) => !added.includes(bubble))
     const xs = existing.map((bubble) => bubble.position.x)
     const ys = existing.map((bubble) => bubble.position.y)
 
-    // Placement is random, so the new bubble may land anywhere inside the
-    // board's footprint, including its edge. What matters is that it is not
-    // parked in a block outside the board.
-    expect(added.position.x).toBeGreaterThanOrEqual(Math.min(...xs))
-    expect(added.position.x).toBeLessThanOrEqual(Math.max(...xs))
-    expect(added.position.y).toBeGreaterThanOrEqual(Math.min(...ys))
-    expect(added.position.y).toBeLessThanOrEqual(Math.max(...ys))
+    // Every new bubble lands inside the board's footprint, not parked in a
+    // block outside it.
+    for (const bubble of added) {
+      expect(bubble.position.x).toBeGreaterThanOrEqual(Math.min(...xs))
+      expect(bubble.position.x).toBeLessThanOrEqual(Math.max(...xs))
+      expect(bubble.position.y).toBeGreaterThanOrEqual(Math.min(...ys))
+      expect(bubble.position.y).toBeLessThanOrEqual(Math.max(...ys))
+    }
+
+    // They are scattered through the footprint rather than all stacked on the
+    // centre, which is what a naive "park at the origin" placement would do.
+    const positions = new Set(
+      added.map((bubble) => `${bubble.position.x},${bubble.position.y}`),
+    )
+    expect(positions.size).toBeGreaterThan(1)
   })
 
   it('settles new bubbles immediately after loading, without animating', () => {
@@ -373,8 +343,7 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const saved = readSaved(storage)
-    const bubbles = savedBubbles(saved)
+    const { saved, bubbles } = readSavedBubbles(storage)
     const [a, b] = bubbles.filter(
       (bubble) => bubble.categoryId === 'category-0',
     )
@@ -396,8 +365,7 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const saved = readSaved(storage)
-    const bubbles = savedBubbles(saved)
+    const { saved, bubbles } = readSavedBubbles(storage)
     const bubble = bubbles.find(
       (candidate) => candidate.categoryId === 'category-0',
     )
@@ -419,8 +387,7 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const saved = readSaved(storage)
-    const bubbles = savedBubbles(saved)
+    const { saved, bubbles } = readSavedBubbles(storage)
     must(bubbles[0]).x = null
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
@@ -433,8 +400,7 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const saved = readSaved(storage)
-    const bubbles = savedBubbles(saved)
+    const { saved, bubbles } = readSavedBubbles(storage)
     must(bubbles[0]).radius = 9999
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
@@ -449,8 +415,7 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const saved = readSaved(storage)
-    const bubbles = savedBubbles(saved)
+    const { saved, bubbles } = readSavedBubbles(storage)
     must(bubbles[0]).label = 'Stale name'
     must(bubbles[0]).hue = 120
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
@@ -470,8 +435,7 @@ describe('saveGame / loadGame', () => {
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
-    const saved = readSaved(storage)
-    const bubbles = savedBubbles(saved)
+    const { saved, bubbles } = readSavedBubbles(storage)
     const group = bubbles.find((bubble) => bubble.id === first.id)
     if (group === undefined) throw new Error('missing group')
     group.hue = 120
@@ -495,9 +459,8 @@ describe('saveGame / loadGame', () => {
     const idByText = new Map(
       [...state.words.values()].map((word) => [word.text, word.id]),
     )
-    const saved = readSaved(storage)
+    const { saved, bubbles } = readSavedBubbles(storage)
     saved.version = 1
-    const bubbles = savedBubbles(saved)
     for (const bubble of bubbles) {
       bubble.wordIds = stringArray(bubble.words).map(
         (text) => idByText.get(text) ?? text,
@@ -527,9 +490,8 @@ describe('saveGame / loadGame', () => {
     const idByText = new Map(
       [...state.words.values()].map((word) => [word.text, word.id]),
     )
-    const saved = readSaved(storage)
+    const { saved, bubbles } = readSavedBubbles(storage)
     saved.version = 1
-    const bubbles = savedBubbles(saved)
     for (const bubble of bubbles) {
       bubble.wordIds = stringArray(bubble.words).map(
         (text) => idByText.get(text) ?? text,

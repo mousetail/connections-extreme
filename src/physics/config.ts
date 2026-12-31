@@ -1,16 +1,10 @@
 /**
  * Physics tuning.
  *
- * The board is solved with position-based constraint relaxation over the
- * Voronoi-neighbour graph (the Delaunay triangulation). Every Voronoi edge is
- * treated as a spring whose rest length is `r_i + r_j + targetGap`, so the
- * packing tends toward a uniform lattice and gaps inside the structure get
- * filled.
- *
  * Distances are world units and times are seconds. Spacing is expressed as a
  * surface gap (edge-to-edge distance) measured in multiples of the default
  * bubble radius. The gap does not grow when a bubble merges, so the board keeps
- * a consistent density.
+ * a consistent density. See `solver.ts` for how the board is solved.
  */
 export interface PhysicsConfig {
   /** Fixed animation timestep. */

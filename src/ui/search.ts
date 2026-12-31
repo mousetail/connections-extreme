@@ -4,25 +4,14 @@ import {
   searchBubbles,
   type SearchResult,
 } from '../game/search.ts'
-import {
-  addSearch,
-  loadSearchHistory,
-  RECENT_SEARCH_COUNT,
-  saveSearchHistory,
-} from '../game/searchHistory.ts'
-import type { Bubble, GameState } from '../game/types.ts'
+import type { GameState } from '../game/types.ts'
 import type { PointerController } from '../input/pointer.ts'
 import type { Camera } from '../render/camera.ts'
-import {
-  ARROW_MARGIN,
-  clampCenter,
-  edgePoint,
-  spreadArrows,
-  type SearchArrow,
-} from './searchLayout.ts'
 import { isButtonTarget, isEditableTarget, requireElement } from './dom.ts'
+import { createSearchArrows, isBubbleVisible } from './searchArrows.ts'
 import { resolveSearchCommit } from './searchCommit.ts'
 import type { LastMatch } from './searchFallback.ts'
+import { createSearchHistoryUi } from './searchHistoryUi.ts'
 import { searchShortcut } from './searchShortcut.ts'
 
 export interface SearchOptions {
@@ -57,15 +46,6 @@ export interface Search {
   focus(): void
 }
 
-interface ArrowButton {
-  element: HTMLButtonElement
-  label: HTMLElement
-  glyph: HTMLElement
-  width: number
-  height: number
-  text: string
-}
-
 /**
  * Search box for words and player-chosen bubble labels.
  *
@@ -92,58 +72,53 @@ export function createSearch(options: SearchOptions): Search {
         enterkeyhint="search"
       />
     </div>
-    <div class="search-recents" data-field="recents"></div>
-    <div class="search-dropdown" id="search-history" data-field="dropdown" hidden></div>
   `
 
   const inputElement = requireElement<HTMLInputElement>(
     element,
     '.search-input',
   )
-  const recents = requireElement<HTMLElement>(element, '[data-field="recents"]')
-  const dropdown = requireElement<HTMLElement>(
-    element,
-    '[data-field="dropdown"]',
-  )
 
-  // The overflow toggle lives in the recents row, next to the visible chips.
-  const dropdownToggle = document.createElement('button')
-  dropdownToggle.type = 'button'
-  dropdownToggle.className = 'search-dropdown-toggle'
-  dropdownToggle.dataset.field = 'dropdown-toggle'
-  dropdownToggle.setAttribute('aria-label', 'Show all recent searches')
-  dropdownToggle.setAttribute('aria-controls', 'search-history')
-  dropdownToggle.setAttribute('aria-expanded', 'false')
-  dropdownToggle.innerHTML =
-    'Recent searches <span class="search-dropdown-caret" aria-hidden="true">▾</span>'
-  dropdownToggle.hidden = true
-
-  const overlay = document.createElement('div')
-  overlay.className = 'search-arrows'
-
-  let history = loadSearchHistory()
   let results: SearchResult[] = []
   let query = ''
   let commitIndex = 0
   let lastMatch: LastMatch | null = null
-  const arrowButtons = new Map<string, ArrowButton>()
+  let partialTimer: number | null = null
+
+  const cancelPartialSearch = (): void => {
+    if (partialTimer !== null) {
+      clearTimeout(partialTimer)
+      partialTimer = null
+    }
+  }
 
   const focusSearch = (): void => {
     inputElement.focus()
     inputElement.select()
   }
 
-  const isBubbleVisible = (bubble: Bubble): boolean => {
-    const screen = camera.worldToScreen(bubble.position)
-    const radius = bubble.radius * camera.zoom
+  const history = createSearchHistoryUi({
+    container: element,
+    onSelect(entry) {
+      inputElement.value = entry
+      commit()
+      inputElement.focus()
+    },
+    onDismiss() {
+      inputElement.focus()
+    },
+  })
+  element.append(history.element, history.dropdown)
 
-    return (
-      screen.x + radius >= 0 &&
-      screen.x - radius <= camera.viewportWidth &&
-      screen.y + radius >= 0 &&
-      screen.y - radius <= camera.viewportHeight
-    )
-  }
+  const arrows = createSearchArrows({
+    camera,
+    onArrowClick(index) {
+      const result = results[index]
+      if (result === undefined) return
+      camera.focusOn(result.bubble.position)
+      commitIndex = (index + 1) % results.length
+    },
+  })
 
   const refreshMatches = (): void => {
     const nextQuery = inputElement.value
@@ -182,71 +157,16 @@ export function createSearch(options: SearchOptions): Search {
     )
   }
 
-  const openDropdown = (): void => {
-    dropdown.hidden = false
-    dropdownToggle.setAttribute('aria-expanded', 'true')
-  }
-
-  const closeDropdown = (): void => {
-    dropdown.hidden = true
-    dropdownToggle.setAttribute('aria-expanded', 'false')
-  }
-
-  const createHistoryButton = (
-    entry: string,
-    className: string,
-  ): HTMLButtonElement => {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = className
-    button.textContent = entry
-    button.title = entry
-
-    button.addEventListener('click', () => {
-      inputElement.value = entry
-      closeDropdown()
-      commit()
-      inputElement.focus()
-    })
-
-    return button
-  }
-
-  const renderHistory = (): void => {
-    recents.replaceChildren()
-    const recent = history.slice(0, RECENT_SEARCH_COUNT)
-    recents.hidden = recent.length === 0
-
-    for (const entry of recent) {
-      recents.append(createHistoryButton(entry, 'search-recent'))
-    }
-
-    dropdown.replaceChildren()
-    for (const entry of history) {
-      dropdown.append(createHistoryButton(entry, 'search-dropdown-item'))
-    }
-
-    // Only offer the overflow menu when there are more searches than chips.
-    dropdownToggle.hidden = history.length <= RECENT_SEARCH_COUNT
-    if (dropdownToggle.hidden) closeDropdown()
-    recents.append(dropdownToggle)
-  }
-
-  const recordHistory = (value: string): void => {
-    history = addSearch(history, value)
-    saveSearchHistory(history)
-    renderHistory()
-  }
-
   const commit = (): void => {
     const value = inputElement.value.trim()
     if (value === '') return
 
-    closeDropdown()
+    cancelPartialSearch()
+    history.close()
     refreshMatches()
 
-    const outcome = resolveSearchCommit(value, query, results, lastMatch)
-    if (outcome.historyEntry !== null) recordHistory(outcome.historyEntry)
+    const outcome = resolveSearchCommit(value, results, lastMatch)
+    if (outcome.historyEntry !== null) history.record(outcome.historyEntry)
     onSearch?.(outcome.historyEntry ?? value)
 
     const matches = outcome.matches
@@ -260,7 +180,7 @@ export function createSearch(options: SearchOptions): Search {
       if (match === undefined) continue
       const bubble = match.bubble
 
-      if (!isBubbleVisible(bubble)) {
+      if (!isBubbleVisible(camera, bubble)) {
         camera.focusOn(bubble.position)
         commitIndex = (index + 1) % count
         return
@@ -272,150 +192,18 @@ export function createSearch(options: SearchOptions): Search {
   }
 
   const clear = (): void => {
+    cancelPartialSearch()
     inputElement.value = ''
     refreshMatches()
-    closeDropdown()
-  }
-
-  const setArrows = (arrows: readonly SearchArrow[]): void => {
-    const seen = new Set<string>()
-
-    for (const arrow of arrows) {
-      seen.add(arrow.bubbleId)
-
-      let entry = arrowButtons.get(arrow.bubbleId)
-
-      if (entry === undefined) {
-        const element = document.createElement('button')
-        element.type = 'button'
-        element.className = 'search-arrow'
-        element.innerHTML = `
-          <span class="search-arrow-label"></span>
-          <span class="search-arrow-glyph" aria-hidden="true">➤</span>
-        `
-
-        const label = requireElement<HTMLElement>(
-          element,
-          '.search-arrow-label',
-        )
-        const glyph = requireElement<HTMLElement>(
-          element,
-          '.search-arrow-glyph',
-        )
-
-        element.addEventListener('click', () => {
-          const result = results.find(
-            (candidate) => candidate.bubble.id === arrow.bubbleId,
-          )
-          if (result === undefined) return
-
-          camera.focusOn(result.bubble.position)
-          const index = results.indexOf(result)
-          commitIndex = (index + 1) % results.length
-        })
-
-        overlay.append(element)
-        entry = {
-          element,
-          label,
-          glyph,
-          width: 34,
-          height: 34,
-          text: '',
-        }
-        arrowButtons.set(arrow.bubbleId, entry)
-      }
-
-      if (entry.text !== arrow.label) {
-        entry.text = arrow.label
-        entry.label.textContent = arrow.label
-        entry.element.title = arrow.label
-        entry.element.setAttribute('aria-label', `Go to ${arrow.label}`)
-
-        // Measure once per label change so the pill can be kept on screen.
-        entry.width = entry.element.offsetWidth
-        entry.height = entry.element.offsetHeight
-      }
-
-      entry.glyph.style.transform = `rotate(${arrow.angle}rad)`
-      entry.element.style.flexDirection =
-        Math.cos(arrow.angle) < 0 ? 'row-reverse' : 'row'
-
-      const x = clampCenter(
-        arrow.x,
-        entry.width / 2,
-        camera.viewportWidth,
-        ARROW_MARGIN,
-      )
-      const y = clampCenter(
-        arrow.y,
-        entry.height / 2,
-        camera.viewportHeight,
-        ARROW_MARGIN,
-      )
-
-      entry.element.style.left = `${x}px`
-      entry.element.style.top = `${y}px`
-    }
-
-    for (const [id, entry] of arrowButtons) {
-      if (seen.has(id)) continue
-      entry.element.remove()
-      arrowButtons.delete(id)
-    }
+    history.close()
   }
 
   const update = (): void => {
-    if (results.length === 0 || results.length > MAX_SEARCH_RESULTS) {
-      setArrows([])
-      return
-    }
-
-    const width = camera.viewportWidth
-    const height = camera.viewportHeight
-
-    if (width <= 1 || height <= 1) {
-      setArrows([])
-      return
-    }
-
-    const arrows: SearchArrow[] = []
-
-    for (const result of results) {
-      const bubble = result.bubble
-      if (isBubbleVisible(bubble)) continue
-
-      const screen = camera.worldToScreen(bubble.position)
-      const dx = screen.x - width / 2
-      const dy = screen.y - height / 2
-      const angle = Math.atan2(dy, dx)
-      const point = edgePoint(
-        width / 2,
-        height / 2,
-        dx,
-        dy,
-        Math.max(1, width / 2 - ARROW_MARGIN),
-        Math.max(1, height / 2 - ARROW_MARGIN),
-      )
-
-      arrows.push({
-        bubbleId: bubble.id,
-        x: point.x,
-        y: point.y,
-        angle,
-        label: result.matchedText,
-      })
-    }
-
-    const spread = spreadArrows(arrows)
-
-    setArrows(spread)
+    arrows.update(results)
   }
 
-  let partialTimer: number | null = null
-
   const schedulePartialSearch = (): void => {
-    if (partialTimer !== null) clearTimeout(partialTimer)
+    cancelPartialSearch()
     partialTimer = window.setTimeout(() => {
       partialTimer = null
       if (inputElement.value.trim() !== '') onPartialSearch?.()
@@ -475,31 +263,11 @@ export function createSearch(options: SearchOptions): Search {
     }
   })
 
-  dropdownToggle.addEventListener('click', () => {
-    if (dropdown.hidden) openDropdown()
-    else closeDropdown()
-  })
-
-  element.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || dropdown.hidden) return
-
-    event.preventDefault()
-    closeDropdown()
-    inputElement.focus()
-  })
-
-  document.addEventListener('pointerdown', (event) => {
-    if (dropdown.hidden) return
-    if (event.target instanceof Node && element.contains(event.target)) return
-    closeDropdown()
-  })
-
-  renderHistory()
   refreshMatches()
 
   return {
     element,
-    overlay,
+    overlay: arrows.overlay,
     refresh: refreshMatches,
     update,
     focus: focusSearch,

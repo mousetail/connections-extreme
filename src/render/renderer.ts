@@ -2,7 +2,7 @@ import type { Bubble, GameState } from '../game/types.ts'
 import { findBubbleById, categoryName } from '../game/lookup.ts'
 import { completedCategoryIds } from '../game/progress.ts'
 import type { Bounds } from '../physics/bounds.ts'
-import type { PhysicsWorld } from '../physics/world.ts'
+import type { BubbleEffectProgress } from '../physics/world.ts'
 import { hashString } from '../util/hash.ts'
 import { backgroundTransform } from './background.ts'
 import type { Camera } from './camera.ts'
@@ -42,6 +42,8 @@ export interface RenderState {
   hintIds: ReadonlySet<string>
   searchIds: ReadonlySet<string>
   overlapIds: ReadonlySet<string>
+  /** Merge/reject animation progress, keyed by bubble id. */
+  effects: ReadonlyMap<string, BubbleEffectProgress>
 }
 
 export interface RendererOptions {
@@ -54,6 +56,9 @@ export interface RendererOptions {
  * fraction of the coloured rim width it replaces.
  */
 const COMPLETE_BORDER_FACTOR = 0.1
+
+/** Scale that turns a bubble's hash into a vibration phase offset. */
+const VIBRATION_PHASE_SCALE = 0.001
 
 interface CachedLayout {
   wordCount: number
@@ -80,7 +85,6 @@ export class Renderer {
   private readonly ctx: CanvasRenderingContext2D
   private readonly state: GameState
   private readonly camera: Camera
-  private readonly world: PhysicsWorld
   private readonly textLayout: TextLayoutOptions
   private readonly circularText: CircularTextOptions
   private readonly layouts = new Map<string, CachedLayout>()
@@ -95,7 +99,6 @@ export class Renderer {
     canvas: HTMLCanvasElement,
     state: GameState,
     camera: Camera,
-    world: PhysicsWorld,
     options: RendererOptions = {},
   ) {
     const ctx = canvas.getContext('2d')
@@ -107,7 +110,6 @@ export class Renderer {
     this.ctx = ctx
     this.state = state
     this.camera = camera
-    this.world = world
     this.textLayout = options.textLayout ?? DEFAULT_TEXT_LAYOUT
     this.circularText = options.circularText ?? DEFAULT_CIRCULAR_TEXT
   }
@@ -213,17 +215,14 @@ export class Renderer {
   private drawBubble(bubble: Bubble, now: number, view: RenderState): void {
     const { ctx, camera } = this
     const zoom = camera.zoom
-    const effect = this.world.getEffect(bubble.id)
-    const vibration = effect?.vibration ?? 0
-    const pulse = effect?.pulse ?? 0
-    const vibrationProgress =
-      vibration / this.world.config.rejectVibrationDuration
-    const pulseProgress = pulse / this.world.config.mergePulseDuration
+    const effect = view.effects.get(bubble.id)
+    const vibrationProgress = effect?.vibration ?? 0
+    const pulseProgress = effect?.pulse ?? 0
 
     let offsetX = 0
     let offsetY = 0
-    if (vibration > 0) {
-      const phase = Math.abs(hashString(bubble.id)) * 0.001
+    if (vibrationProgress > 0) {
+      const phase = Math.abs(hashString(bubble.id)) * VIBRATION_PHASE_SCALE
       const amplitude = 3 * vibrationProgress
       offsetX = Math.sin(now * 0.05 + phase) * amplitude
       offsetY = Math.cos(now * 0.06 + phase) * amplitude
@@ -330,7 +329,7 @@ export class Renderer {
       )
     }
 
-    if (vibration > 0) {
+    if (vibrationProgress > 0) {
       this.drawRing(
         x,
         y,
@@ -436,19 +435,19 @@ export class Renderer {
   }
 
   private layoutFor(bubble: Bubble, innerRadius: number): TextLayout {
-    const cached = this.layouts.get(bubble.id)
-    if (
-      cached !== undefined &&
-      cached.wordCount === bubble.wordIds.length &&
-      cached.radius === innerRadius
-    ) {
-      return cached.layout
-    }
-
     const words: string[] = []
     for (const wordId of bubble.wordIds) {
       const word = this.state.words.get(wordId)
       if (word !== undefined) words.push(word.text)
+    }
+
+    const cached = this.layouts.get(bubble.id)
+    if (
+      cached !== undefined &&
+      cached.wordCount === words.length &&
+      cached.radius === innerRadius
+    ) {
+      return cached.layout
     }
 
     const layout = layoutBubbleText(
@@ -458,7 +457,7 @@ export class Renderer {
       this.textLayout,
     )
     this.layouts.set(bubble.id, {
-      wordCount: bubble.wordIds.length,
+      wordCount: words.length,
       radius: innerRadius,
       layout,
     })

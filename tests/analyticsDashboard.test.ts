@@ -6,6 +6,7 @@ import { analyze, independentMergePairs } from '../scripts/analytics/analyze.ts'
 import { fetchAllPings } from '../scripts/analytics/fetch.ts'
 import { renderDashboard } from '../scripts/analytics/render.ts'
 import type { Ping } from '../scripts/analytics/types.ts'
+import { mockFetch } from './helpers/index.ts'
 import { must } from './support.ts'
 
 function ping(overrides: Partial<Ping> & { playerId: string }): Ping {
@@ -561,11 +562,11 @@ describe('fetchAllPings', () => {
       },
     ]
 
-    const fetchImpl = (async (input: string | URL) => {
+    const fetchImpl = mockFetch(async (input) => {
       urls.push(String(input))
       const page = pages[urls.length - 1]
       return jsonResponse(page)
-    }) as typeof fetch
+    })
 
     const pings = await fetchAllPings({ token: 't', baseUrl: 'https://example.test', fetchImpl })
     expect(pings.map((p) => p.playerId)).toEqual(['p1', 'p2'])
@@ -576,7 +577,7 @@ describe('fetchAllPings', () => {
   })
 
   it('drops malformed pings and coerces missing fields', async () => {
-    const fetchImpl = (async () =>
+    const fetchImpl = mockFetch(async () =>
       jsonResponse({
         pings: [
           { playerId: 'ok', merges: [['a', 'b'], 'not-a-group', ['c']] },
@@ -584,7 +585,7 @@ describe('fetchAllPings', () => {
           'nonsense',
         ],
         has_more: false,
-      })) as typeof fetch
+      }))
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
     expect(pings).toHaveLength(1)
@@ -594,14 +595,14 @@ describe('fetchAllPings', () => {
   })
 
   it('marks pings that report the recentMistakes field', async () => {
-    const fetchImpl = (async () =>
+    const fetchImpl = mockFetch(async () =>
       jsonResponse({
         pings: [
           { playerId: 'old', merges: [] },
           { playerId: 'new', merges: [], recentMistakes: [] },
         ],
         has_more: false,
-      })) as typeof fetch
+      }))
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
     expect(pings.find((p) => p.playerId === 'old')?.reportsMistakes).toBe(false)
@@ -609,25 +610,25 @@ describe('fetchAllPings', () => {
   })
 
   it('preserves the reported git commit', async () => {
-    const fetchImpl = (async () =>
+    const fetchImpl = mockFetch(async () =>
       jsonResponse({
         pings: [{ playerId: 'p', gitCommit: 'abc123', merges: [] }],
         has_more: false,
-      })) as typeof fetch
+      }))
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
     expect(must(pings[0]).gitCommit).toBe('abc123')
   })
 
   it('decompresses merges against the ping named by mergeBaseCursor', async () => {
-    const fetchImpl = (async () =>
+    const fetchImpl = mockFetch(async () =>
       jsonResponse({
         pings: [
           { playerId: 'p', cursor: '0', merges: [['Alpha'], ['Beta']] },
           { playerId: 'p', cursor: '100', mergeBaseCursor: '0', merges: [[0, 1]] },
         ],
         has_more: false,
-      })) as typeof fetch
+      }))
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
     expect(must(pings[0]).merges).toEqual([['Alpha'], ['Beta']])
@@ -635,7 +636,7 @@ describe('fetchAllPings', () => {
   })
 
   it('resolves the base by cursor, not by player id, when tabs share an id', async () => {
-    const fetchImpl = (async () =>
+    const fetchImpl = mockFetch(async () =>
       jsonResponse({
         pings: [
           // Tab A's first ping.
@@ -652,21 +653,21 @@ describe('fetchAllPings', () => {
           },
         ],
         has_more: false,
-      })) as typeof fetch
+      }))
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
     expect(must(pings[2]).merges).toEqual([['Alpha', 'Gamma']])
   })
 
   it('preserves the ping cursor and mergeBaseCursor', async () => {
-    const fetchImpl = (async () =>
+    const fetchImpl = mockFetch(async () =>
       jsonResponse({
         pings: [
           { playerId: 'p', cursor: '7', merges: [['Alpha']] },
           { playerId: 'p', cursor: '42', mergeBaseCursor: '7', merges: [[0]] },
         ],
         has_more: false,
-      })) as typeof fetch
+      }))
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
     expect(must(pings[1]).cursor).toBe('42')
@@ -674,7 +675,7 @@ describe('fetchAllPings', () => {
   })
 
   it('throws a descriptive error on a failed request', async () => {
-    const fetchImpl = (async () => new Response('Unauthorized', { status: 401 })) as typeof fetch
+    const fetchImpl = mockFetch(async () => new Response('Unauthorized', { status: 401 }))
     await expect(fetchAllPings({ token: 'bad', fetchImpl })).rejects.toThrow(/401/)
   })
 })
@@ -734,30 +735,7 @@ describe('renderDashboard', () => {
     expect(output).toContain('Foo')
   })
 
-  it('renders the mistakes section', () => {
-    const withMistakes = analyze({
-      pings: [
-        ping({
-          playerId: 'p1',
-          recentMistakes: [
-            {
-              draggedCategory: 'Alpha',
-              targetCategory: 'Beta',
-              draggedWords: ['a1'],
-              targetWords: ['b1'],
-            },
-          ],
-        }),
-      ],
-      categories,
-      generatedAt: '2026-02-01T00:00:00Z',
-    })
-    const output = renderDashboard(withMistakes)
-    expect(output).toContain('Mistakes')
-    expect(output).toContain('Category A')
-  })
-
-  it('renders the mistake and left-out word sections', () => {
+  it('renders the mistake, confusion, and left-out word sections', () => {
     const withMistakes = analyze({
       pings: [
         ping({
@@ -778,6 +756,8 @@ describe('renderDashboard', () => {
       generatedAt: '2026-02-01T00:00:00Z',
     })
     const output = renderDashboard(withMistakes)
+    expect(output).toContain('Mistakes')
+    expect(output).toContain('Category A')
     expect(output).toContain('Most confused categories')
     expect(output).toContain('Most confusing words')
     // Alpha is one word short, so a3 is the left-out word.

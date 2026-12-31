@@ -5,13 +5,14 @@ import {
   startUpdateChecker,
   UPDATE_CHECK_INTERVAL_MS,
 } from '../src/update/updateCheck.ts'
+import { mockFetch } from './helpers/index.ts'
 
 const OLD_COMMIT = 'a'.repeat(40)
 const NEW_COMMIT = 'b'.repeat(40)
 
 /** A fetch stub that always answers with `body` and `status`. */
 function respondWith(body: string, status = 200): typeof fetch {
-  return vi.fn().mockResolvedValue(new Response(body, { status })) as unknown as typeof fetch
+  return mockFetch(vi.fn().mockResolvedValue(new Response(body, { status })))
 }
 
 describe('fetchDeployedCommit', () => {
@@ -48,7 +49,7 @@ describe('fetchDeployedCommit', () => {
   it('returns null when the request fails', async () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error('offline'))
     await expect(
-      fetchDeployedCommit(fetchMock as unknown as typeof fetch, '/.commit-hash'),
+      fetchDeployedCommit(mockFetch(fetchMock), '/.commit-hash'),
     ).resolves.toBeNull()
   })
 })

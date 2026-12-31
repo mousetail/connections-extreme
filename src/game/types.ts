@@ -32,7 +32,8 @@ export interface Category {
  */
 export type MergeNode = string | MergeNode[]
 
-/** A draggable group of one or more words.
+/**
+ * A draggable group of one or more words.
  *
  * `categoryId` is part of the model but must never be shown to the player
  * until the bubble is complete and `revealed` is set.
@@ -45,7 +46,7 @@ export interface Bubble {
   radius: number
   /** Player-chosen label, or `null` when the bubble is unlabelled. */
   label: string | null
-  /** Player-chosen hue in degrees, or `null` for the default grey. */
+  /** Player-chosen hue in degrees, or `null` for the uncoloured border. */
   hue: number | null
   /**
    * Whether `hue` was chosen by the player rather than assigned automatically

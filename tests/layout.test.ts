@@ -2,19 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { shuffleBubbles } from '../src/game/layout.ts'
 import { mulberry32 } from '../src/game/random.ts'
 import type { Bubble } from '../src/game/types.ts'
+import { makeBubble } from './helpers/index.ts'
 
 function makeBubbles(count: number, radius = 22): Bubble[] {
-  return Array.from({ length: count }, (_, index) => ({
-    id: `bubble-${index}`,
-    categoryId: 'category',
-    wordIds: [`word-${index}`],
-    position: { x: 0, y: 0 },
-    radius,
-    label: null,
-    hue: null,
-    hueManual: false,
-    revealed: false,
-  }))
+  return Array.from({ length: count }, (_, index) =>
+    makeBubble({ id: `bubble-${index}`, radius }),
+  )
 }
 
 function boundsOf(bubbles: readonly Bubble[]): {
@@ -46,6 +39,14 @@ describe('shuffleBubbles', () => {
       expect(Number.isFinite(bubble.position.x)).toBe(true)
       expect(Number.isFinite(bubble.position.y)).toBe(true)
     }
+
+    // Every bubble moved off the `{x:0,y:0}` seed, so a no-op `shuffleBubbles`
+    // would fail here.
+    expect(
+      bubbles.every(
+        (bubble) => bubble.position.x !== 0 || bubble.position.y !== 0,
+      ),
+    ).toBe(true)
   })
 
   it('produces a different arrangement for a different seed', () => {

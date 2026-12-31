@@ -52,18 +52,10 @@ export interface TextLine {
   x: number
   /** Vertical center of the line relative to the text block center. */
   offset: number
-  /** Index of the item (phrase) this line belongs to. */
-  itemIndex: number
 }
 
 export interface TextLayout {
-  /** Largest font size used by any line. */
-  fontSize: number
   lines: TextLine[]
-  /** Number of items hidden behind the `+N more` line. */
-  overflow: number
-  width: number
-  height: number
 }
 
 interface ItemMetrics {
@@ -86,13 +78,11 @@ interface ItemBlock {
 
 interface FlowItem {
   block: ItemBlock
-  itemIndex: number
 }
 
 interface FlowResult {
   lines: TextLine[]
   total: number
-  width: number
 }
 
 export function layoutBubbleText(
@@ -110,13 +100,7 @@ export function layoutBubbleText(
   const baseMinFont = Math.min(options.minFontSize, maxFont)
 
   if (words.length === 0) {
-    return {
-      fontSize: baseMinFont,
-      lines: [],
-      overflow: 0,
-      width: 0,
-      height: 0,
-    }
+    return { lines: [] }
   }
 
   const items = words.map((word, index) =>
@@ -158,13 +142,7 @@ export function layoutBubbleText(
     result = best
   }
 
-  return {
-    fontSize: maxFontSize(result.lines),
-    lines: result.lines,
-    overflow: 0,
-    width: result.width,
-    height: result.total,
-  }
+  return { lines: result.lines }
 }
 
 /** Measure an item's tokens and the font size its longest token allows. */
@@ -210,12 +188,11 @@ function buildFlow(
   innerWidth: number,
   options: TextLayoutOptions,
 ): FlowResult {
-  const flowItems = items.map((item, index) => {
+  const flowItems = items.map((item) => {
     const fontSize =
       fontForBudget(ctx, item, budget, innerWidth, options) * item.fontScale
     return {
       block: layoutItem(ctx, item, fontSize, innerWidth, options),
-      itemIndex: index,
     }
   })
 
@@ -285,7 +262,7 @@ function flowLayout(
   options: TextLayoutOptions,
 ): FlowResult {
   if (items.length === 0) {
-    return { lines: [], total: 0, width: 0 }
+    return { lines: [], total: 0 }
   }
 
   interface Row {
@@ -352,12 +329,10 @@ function flowLayout(
 
   const lines: TextLine[] = []
   let cursorY = -total / 2
-  let maxWidth = 0
 
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
     const row = rows[rowIndex]
     if (row === undefined) continue
-    maxWidth = Math.max(maxWidth, row.width)
     let cursorX = -row.width / 2
 
     for (let itemIndex = 0; itemIndex < row.items.length; itemIndex += 1) {
@@ -387,7 +362,6 @@ function flowLayout(
             blockTop +
             lineIndex * item.block.lineHeight +
             item.block.lineHeight / 2,
-          itemIndex: item.itemIndex,
         })
       }
 
@@ -401,7 +375,7 @@ function flowLayout(
     }
   }
 
-  return { lines, total, width: maxWidth }
+  return { lines, total }
 }
 
 /**
@@ -416,38 +390,25 @@ function layoutOverflow(
   baseMinFont: number,
   options: TextLayoutOptions,
 ): TextLayout {
-  const minItems: FlowItem[] = items.map((item, index) => ({
+  const minItems: FlowItem[] = items.map((item) => ({
     block: layoutItem(ctx, item, item.minFont, innerWidth, options),
-    itemIndex: index,
   }))
 
   for (let shown = items.length - 1; shown >= 0; shown -= 1) {
     const overflow = items.length - shown
     const more = makeMoreBlock(ctx, overflow, innerWidth, baseMinFont, options)
     const result = flowLayout(
-      [...minItems.slice(0, shown), { block: more, itemIndex: -1 }],
+      [...minItems.slice(0, shown), { block: more }],
       innerWidth,
       options,
     )
 
     if (result.total <= innerHeight || shown === 0) {
-      return {
-        fontSize: maxFontSize(result.lines),
-        lines: result.lines,
-        overflow,
-        width: result.width,
-        height: result.total,
-      }
+      return { lines: result.lines }
     }
   }
 
-  return {
-    fontSize: baseMinFont,
-    lines: [],
-    overflow: items.length,
-    width: 0,
-    height: 0,
-  }
+  return { lines: [] }
 }
 
 function makeMoreBlock(
@@ -480,14 +441,6 @@ function gapBetween(
   options: TextLayoutOptions,
 ): number {
   return Math.max(a.lineHeight, b.lineHeight) * options.itemGapFactor
-}
-
-function maxFontSize(lines: readonly TextLine[]): number {
-  let fontSize = 0
-  for (const line of lines) {
-    fontSize = Math.max(fontSize, line.fontSize)
-  }
-  return fontSize
 }
 
 /** Split every item into whitespace-separated tokens. */

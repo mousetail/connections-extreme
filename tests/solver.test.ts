@@ -116,8 +116,8 @@ describe('solvePositions', () => {
     const solved = solvePositions(bodies, bounds, options)
 
     for (let index = 0; index < bodies.length; index += 1) {
-      expect(must(solved[index]).x).toBeCloseTo(must(bodies[index]).position.x, 0)
-      expect(must(solved[index]).y).toBeCloseTo(must(bodies[index]).position.y, 0)
+      expect(must(solved[index]).x).toBeCloseTo(must(bodies[index]).position.x, 3)
+      expect(must(solved[index]).y).toBeCloseTo(must(bodies[index]).position.y, 3)
     }
   })
 

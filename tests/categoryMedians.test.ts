@@ -5,6 +5,7 @@ import {
   fetchCategoryMedians,
   parseCategoryMedians,
 } from '../src/analytics/categoryMedians.ts'
+import { mockFetch } from './helpers/index.ts'
 
 describe('categoryMediansEndpoint', () => {
   it('uses localhost during development', () => {
@@ -68,10 +69,10 @@ describe('fetchCategoryMedians', () => {
         }),
         { status: 200 },
       ),
-    ) as unknown as typeof fetch
+    )
 
     await expect(
-      fetchCategoryMedians({ fetchImpl: fetchMock, endpoint: '/medians' }),
+      fetchCategoryMedians({ fetchImpl: mockFetch(fetchMock), endpoint: '/medians' }),
     ).resolves.toEqual({
       animals: { medianMerges: 60, completedPlayers: 5, sampleSize: 8 },
     })
@@ -82,18 +83,14 @@ describe('fetchCategoryMedians', () => {
   })
 
   it('returns null on an HTTP error or network failure', async () => {
-    const notFound = vi
-      .fn()
-      .mockResolvedValue(new Response('nope', { status: 404 })) as unknown as typeof fetch
+    const notFound = vi.fn().mockResolvedValue(new Response('nope', { status: 404 }))
     await expect(
-      fetchCategoryMedians({ fetchImpl: notFound, endpoint: '/medians' }),
+      fetchCategoryMedians({ fetchImpl: mockFetch(notFound), endpoint: '/medians' }),
     ).resolves.toBeNull()
 
-    const offline = vi
-      .fn()
-      .mockRejectedValue(new Error('offline')) as unknown as typeof fetch
+    const offline = vi.fn().mockRejectedValue(new Error('offline'))
     await expect(
-      fetchCategoryMedians({ fetchImpl: offline, endpoint: '/medians' }),
+      fetchCategoryMedians({ fetchImpl: mockFetch(offline), endpoint: '/medians' }),
     ).resolves.toBeNull()
   })
 })

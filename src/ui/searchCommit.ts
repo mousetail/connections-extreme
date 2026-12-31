@@ -17,7 +17,6 @@ export interface SearchCommit {
  * query is recorded instead of the typo.
  */
 export function resolveSearchCommit(
-  value: string,
   query: string,
   results: readonly SearchResult[],
   lastMatch: LastMatch | null,
@@ -35,6 +34,6 @@ export function resolveSearchCommit(
   return {
     matches,
     historyEntry:
-      fallback !== null && lastMatch !== null ? lastMatch.query : value,
+      fallback !== null && lastMatch !== null ? lastMatch.query : query,
   }
 }

@@ -255,13 +255,11 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
 
   const persist = (): void => saveAnalyticsStats(stats, storage)
 
-  // Merge compression state. `lastBase` is the previous ping the next one may
-  // refer back to (its full board plus the cursor the backend stored it at),
-  // and `lastOutcome` records whether the backend accepted it. A ping is only
-  // compressed against a base the backend is known to hold *and* whose cursor
-  // is known, so a failed send — or a backend that does not report a cursor —
-  // forces the next ping to be sent uncompressed. Sends are serialised so the
-  // outcome of one ping is known before the next is built.
+  // Merge compression state. A ping is only compressed against a base the
+  // backend is known to hold with a known cursor, so a failed send — or a
+  // backend that reports no cursor — forces the next ping to be sent
+  // uncompressed. Sends are serialised so one ping's outcome is known before
+  // the next is built.
   let lastBase: MergeBase | null = null
   let lastOutcome: AnalyticsOutcome | null = null
   let pendingPing = false

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { CategoryConfig } from '../src/data/schema.ts'
 import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
 import {
   latestCompletionMerges,
@@ -10,26 +9,8 @@ import { createGame } from '../src/game/createGame.ts'
 import { tryMerge } from '../src/game/merge.ts'
 import { categoryProgress, completedCategoryIds, getProgress } from '../src/game/progress.ts'
 import { checkWin } from '../src/game/win.ts'
+import { bubblesOf, makeCategories } from './helpers/index.ts'
 import { pair } from './support.ts'
-
-function makeCategories(
-  categoryCount: number,
-  itemsPerCategory: number,
-): CategoryConfig[] {
-  return Array.from({ length: categoryCount }, (_, categoryIndex) => ({
-    id: `category-${categoryIndex}`,
-    name: `Category ${categoryIndex}`,
-    enabled: true,
-    items: Array.from(
-      { length: itemsPerCategory },
-      (_, itemIndex) => `item-${categoryIndex}-${itemIndex}`,
-    ),
-  }))
-}
-
-function bubblesOf(state: ReturnType<typeof createGame>, categoryId: string) {
-  return state.bubbles.filter((bubble) => bubble.categoryId === categoryId)
-}
 
 describe('createGame', () => {
   it('creates one bubble per word in every enabled category', () => {
@@ -96,20 +77,6 @@ describe('createGame', () => {
     ])
     expect(state.bubbles).toHaveLength(4)
     expect(state.words.size).toBe(4)
-  })
-
-  it('produces the same layout for the same seed', () => {
-    const categories = makeCategories(3, 3)
-    const first = createGame({ categories, seed: 42 })
-    const second = createGame({ categories, seed: 42 })
-    const different = createGame({ categories, seed: 43 })
-
-    expect(first.bubbles.map((bubble) => bubble.position)).toEqual(
-      second.bubbles.map((bubble) => bubble.position),
-    )
-    expect(first.bubbles.map((bubble) => bubble.position)).not.toEqual(
-      different.bubbles.map((bubble) => bubble.position),
-    )
   })
 })
 

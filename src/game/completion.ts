@@ -1,4 +1,4 @@
-import { categoryProgress } from './progress.ts'
+import { completedCategoryIds } from './progress.ts'
 import type { GameState } from './types.ts'
 
 /**
@@ -23,11 +23,12 @@ export function totalMergeCount(state: GameState): number {
  */
 export function recordCategoryCompletions(state: GameState): string[] {
   const merges = totalMergeCount(state)
+  const completed = completedCategoryIds(state)
   const recorded: string[] = []
 
   for (const category of state.enabledCategories) {
     if (state.categoryCompletionMerges[category.id] !== undefined) continue
-    if (!categoryProgress(state, category.id).complete) continue
+    if (!completed.has(category.id)) continue
 
     state.categoryCompletionMerges[category.id] = merges
     recorded.push(category.id)

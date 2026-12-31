@@ -2,6 +2,7 @@ import './style.css'
 import { createAnalytics } from './analytics/analytics.ts'
 import { loadCategories } from './data/load.ts'
 import { validateCategories } from './data/validate.ts'
+import { winGame } from './dev/win.ts'
 import { recordCategoryCompletions } from './game/completion.ts'
 import { createGame } from './game/createGame.ts'
 import { INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM } from './game/constants.ts'
@@ -89,7 +90,7 @@ const bootstrap = (): void => {
   canvas.className = 'game-canvas'
   app.append(canvas)
 
-  const renderer = new Renderer(canvas, state, camera, world)
+  const renderer = new Renderer(canvas, state, camera)
 
   const requestNewGame = (): void => {
     const dialog = createConfirmDialog({
@@ -111,7 +112,7 @@ const bootstrap = (): void => {
     if (winScreen === null) {
       winScreen = createWinScreen({
         state,
-        stats: analytics.stats(),
+        stats: () => analytics.stats(),
         onNewGame: requestNewGame,
       })
       app.append(winScreen.element)
@@ -335,42 +336,12 @@ const bootstrap = (): void => {
   })
 
   if (import.meta.env.DEV) {
-    /**
-     * Complete every category so the victory screen appears during testing.
-     *
-     * Merges the bubbles in each category using the normal merge rules, then
-     * resolves physics, refreshes the search index, and saves the board. Returns
-     * `true` when this call triggered the win transition.
-     */
-    const win = (): boolean => {
-      let changed = false
-
-      for (const category of state.enabledCategories) {
-        const bubbles = state.bubbles.filter(
-          (bubble) => bubble.categoryId === category.id,
-        )
-        const [target, ...rest] = bubbles
-        if (target === undefined) continue
-
-        for (const other of rest) {
-          if (tryMerge(state, target.id, other.id).kind === 'merged') {
-            changed = true
-          }
-        }
-        recordCategoryCompletions(state)
-      }
-
-      const won = checkWin(state)
-
-      if (changed) {
-        world.resolve()
-        search?.refresh()
-      }
-
-      saves.save(state, { force: true })
-      if (getProgress(state).complete) showWinScreen()
-      return won
-    }
+    const win = (): boolean =>
+      winGame(state, world, {
+        save: () => saves.save(state, { force: true }),
+        refreshSearch: () => search?.refresh(),
+        onComplete: showWinScreen,
+      })
 
     Object.assign(window, {
       game20x20: {

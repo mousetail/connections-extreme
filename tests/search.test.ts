@@ -15,6 +15,7 @@ import {
   type SearchHistoryStorage,
 } from '../src/game/searchHistory.ts'
 import type { GameState } from '../src/game/types.ts'
+import { resolveSearchCommit } from '../src/ui/searchCommit.ts'
 import { must, pair } from './support.ts'
 
 function makeState(): GameState {
@@ -114,8 +115,28 @@ describe('searchBubbles', () => {
     expect(searchBubbles(state, 'zzzz')).toEqual([])
   })
 
-  it('exposes a result limit of 10', () => {
-    expect(MAX_SEARCH_RESULTS).toBe(10)
+  it('enforces the result limit when committing a search', () => {
+    const state = createGame({
+      categories: [
+        {
+          id: 'big',
+          name: 'Big',
+          enabled: true,
+          items: Array.from({ length: 20 }, (_, index) => `word-${index}`),
+        },
+      ],
+      seed: 1,
+      now: 0,
+    })
+    const results = searchBubbles(state, 'word')
+
+    // The raw search is unbounded; the limit is applied when the search is
+    // committed, so a too-broad query is refused rather than shown.
+    expect(results.length).toBeGreaterThan(MAX_SEARCH_RESULTS)
+    expect(resolveSearchCommit('word', results, null)).toEqual({
+      matches: null,
+      historyEntry: null,
+    })
   })
 })
 

@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { loadCategories } from '../src/data/load.ts'
 import { parseCategories, type CategoriesFile } from '../src/data/schema.ts'
-import { normalizeItem, validateCategories } from '../src/data/validate.ts'
+import {
+  MIN_ENABLED_CATEGORIES,
+  normalizeItem,
+  REQUIRED_ITEMS_PER_CATEGORY,
+  validateCategories,
+} from '../src/data/validate.ts'
 import { must } from './support.ts'
 
 const realConfig = parseCategories(
@@ -55,17 +60,18 @@ describe('real categories.yaml', () => {
     expect(realConfig.categories.length).toBeGreaterThan(0)
   })
 
-  it('runs through validation without throwing', () => {
+  it('validates the shipped config without issues', () => {
     const result = validateCategories(realConfig)
 
-    // Category content is curated separately and enforced by
-    // `npm run validate:categories`. Keep this test focused on the parser and
-    // validator so adding, removing, or temporarily disabling categories does
-    // not break the unit suite.
-    expect(typeof result.ok).toBe('boolean')
-    expect(Array.isArray(result.issues)).toBe(true)
-    expect(typeof result.enabledCount).toBe('number')
-    expect(typeof result.enabledItemCount).toBe('number')
+    // The shipped config must be valid. Category *content* is curated
+    // separately (and enforced by `npm run validate:categories`), but a config
+    // that fails validation is a real bug worth catching here too.
+    expect(result.ok).toBe(true)
+    expect(result.issues).toEqual([])
+    expect(result.enabledCount).toBeGreaterThanOrEqual(MIN_ENABLED_CATEGORIES)
+    expect(result.enabledItemCount).toBe(
+      result.enabledCount * REQUIRED_ITEMS_PER_CATEGORY,
+    )
   })
 })
 

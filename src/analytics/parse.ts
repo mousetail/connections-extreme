@@ -29,9 +29,13 @@ export function stringArray(value: unknown): string[] {
 export function mistakePair(value: unknown): MistakePair | null {
   if (!isRecord(value)) return null
 
+  const draggedCategory = stringOrEmpty(value.draggedCategory)
+  const targetCategory = stringOrEmpty(value.targetCategory)
+  if (draggedCategory === '' && targetCategory === '') return null
+
   return {
-    draggedCategory: stringOrEmpty(value.draggedCategory),
-    targetCategory: stringOrEmpty(value.targetCategory),
+    draggedCategory,
+    targetCategory,
     draggedWords: stringArray(value.draggedWords),
     targetWords: stringArray(value.targetWords),
   }

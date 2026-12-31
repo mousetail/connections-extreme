@@ -3,6 +3,7 @@ import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
 import { createGame } from '../src/game/createGame.ts'
 import { tryMerge } from '../src/game/merge.ts'
 import type { Bubble, GameState } from '../src/game/types.ts'
+import { bubblesOf } from './helpers/index.ts'
 import { must, pair, quad, triple } from './support.ts'
 
 function makeState(): GameState {
@@ -14,10 +15,6 @@ function makeState(): GameState {
     seed: 1,
     now: 0,
   })
-}
-
-function bubblesOf(state: GameState, categoryId: string): Bubble[] {
-  return state.bubbles.filter((bubble) => bubble.categoryId === categoryId)
 }
 
 describe('tryMerge', () => {

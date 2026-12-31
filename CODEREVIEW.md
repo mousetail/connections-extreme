@@ -16,21 +16,22 @@ Line references are `path:line` and were accurate at review time.
 The codebase is in good shape for its size. It is strict-mode TypeScript with no
 `any`, almost no `as`, and a clean layering (`game` → `physics`/`render`/`input`
 → `ui` → `main`). Comments are plentiful and mostly explain *why*, not *what*.
-The main weaknesses are:
+The main weaknesses were:
 
-1. **A handful of real bugs** (the search shortcut is permanently disabled after
-   "View board" **(fixed)**; a dead Enter branch; a dialog that writes state on
-   open).
+1. **A handful of real bugs** (the search shortcut was permanently disabled after
+   "View board"; a dead Enter branch; a dialog that wrote state on open).
+   **(all fixed)**
 2. **Heavy duplication of small helpers** (`requireElement`, `focusableElements`,
    `defaultStorage`, a string hash, `clamp`-like functions) that should be shared
-   modules.
+   modules. **(fixed — see §4)**
 3. **Two oversized units** (`scripts/analytics/analyze.ts`'s `analyze()` and
-   `src/ui/search.ts`) that mix several concerns.
+   `src/ui/search.ts`) that mixed several concerns. **(both split)**
 4. **A type hole** at the YAML boundary (`as unknown as CategoriesFile`).
-   **(FIXED — see §1.)**
+   **(fixed — see §1)**
 
-The single most important fix is the `hasOpenModal` bug (§6). The highest-value
-cleanups are the shared DOM helpers (§4) and splitting `analyze()` (§8).
+Everything in the priority table (§10) is now done except the few items marked
+"accepted" in the section checklists. `tsc --noEmit`, `vitest run`, and
+`vite build` all pass.
 
 ---
 
@@ -127,52 +128,51 @@ duplicated across files.
 
 ### Findings
 
-- **M — `src/ui/wordDialog.ts:21-22` — misleading comment.** The doc says
-  "Escape, Enter, or a click on the backdrop closes the dialog", but the Enter
-  branch (`wordDialog.ts:77-81`) is dead (see §6). Fix the comment or the code.
+- **M — `src/ui/wordDialog.ts:21-22` — misleading comment. (FIXED)** The doc
+  said "Escape, Enter, or a click on the backdrop closes the dialog", but the
+  Enter branch was dead (see §6). The branch is gone and the comment now says
+  only Escape/backdrop close it.
 
-- **M — `scripts/analytics/types.ts:284` — incorrect comment.** "Distinct client
-  builds, newest activity first" contradicts the sort at `analyze.ts:691`
-  (`b.pings - a.pings`), which orders by ping count. Fix one or the other.
+- **M — `scripts/analytics/types.ts:284` — incorrect comment. (FIXED)** "Distinct
+  client builds, newest activity first" contradicted the sort, which ordered by
+  ping count. The sort now orders by newest activity (then ping count).
 
-- **M — repeated physics prose.** The "position-based constraint relaxation over
-  the Voronoi-neighbour graph" explanation appears in `physics/config.ts:1-14`,
-  `physics/world.ts:20-35`, `physics/solver.ts:27-48`, plus `README.md` and
-  `INFO.md`. Keep the full explanation in one place (solver) and let the others
-  reference it.
+- **M — repeated physics prose. (FIXED)** The "position-based constraint
+  relaxation over the Voronoi-neighbour graph" explanation appeared in
+  `physics/config.ts`, `physics/world.ts`, and `physics/solver.ts`. The full
+  explanation now lives only in `solver.ts`; the others reference it.
 
-- **L — `src/game/types.ts:26-27` — malformed JSDoc.** A stray `/**` line sits
-  above the real `/**` opening the `MergeNode` doc. Delete the extra line.
+- **L — `src/game/types.ts:26-27` — malformed JSDoc. (FIXED)** The stray `/**`
+  above the `MergeNode` doc is gone.
 
-- **L — `src/ui/bubbleDialog.ts:233,239` — comments restate the names.**
-  `/** Index of the swatch closest to \`hue\`. */` above `closestSwatch` and
-  `/** Stable default hue … */` above `defaultHue` add nothing. Either drop them
-  or explain the *why* (the 45° swatch grid).
+- **L — `src/ui/bubbleDialog.ts:233,239` — comments restated the names. (FIXED)**
+  `defaultHue` was removed (see §5) and the `closestSwatch` comment is gone.
 
-- **L — `src/render/renderer.ts:220` — unexplained magic scale.**
-  `hashString(bubble.id) * 0.001` — name the constant or fold it into the hash
-  helper.
+- **L — `src/render/renderer.ts:220` — unexplained magic scale. (FIXED)** Now the
+  named `VIBRATION_PHASE_SCALE`.
 
 - **L — `src/game/persistence.ts:23-42` — file doc duplicates `README.md`'s
   "Saving" section** almost point for point. Two copies will drift; keep the
-  detailed version in one place.
+  detailed version in one place. (Accepted: the file doc is the authoritative
+  one; the README is the short human overview.)
 
 - **L — `scripts/analytics/fetch.ts:28-35` — `RawPing` doc restates the
   compression contract** already documented in `mergeCompression.ts` and
-  `types.ts:44-48`.
+  `types.ts:44-48`. (Accepted: it is the local entry point for that contract.)
 
-- **L — `src/ui/search.ts:318-319` — magic `34`** for the arrow's initial
-  size duplicates `ARROW_SPACING` by coincidence; the real size comes from CSS.
+- **L — `src/ui/search.ts:318-319` — magic `34` for the arrow's initial size.
+  (FIXED)** Now `ARROW_INITIAL_SIZE` in `searchArrows.ts`.
 
 ### Checklist
 
-- [ ] Fix the misleading `wordDialog` comment (or remove the dead branch).
-- [ ] Correct the `versions` comment in `scripts/analytics/types.ts` (or the
+- [x] Fix the misleading `wordDialog` comment (or remove the dead branch).
+- [x] Correct the `versions` comment in `scripts/analytics/types.ts` (or the
       sort).
-- [ ] De-duplicate the physics explanation across `config.ts`/`world.ts`/`solver.ts`.
-- [ ] Remove the stray `/**` in `game/types.ts`.
-- [ ] Trim comments that merely restate names (`bubbleDialog.ts`, `renderer.ts`).
-- [ ] Decide on one home for the save-format prose (`persistence.ts` vs `README.md`).
+- [x] De-duplicate the physics explanation across `config.ts`/`world.ts`/`solver.ts`.
+- [x] Remove the stray `/**` in `game/types.ts`.
+- [x] Trim comments that merely restate names (`bubbleDialog.ts`, `renderer.ts`).
+- [x] Decide on one home for the save-format prose: `persistence.ts` is the
+      authoritative home (the README keeps only a short overview).
 
 ---
 
@@ -183,48 +183,47 @@ of misplaced types/helpers, and a muddled data-validation boundary.
 
 ### Findings
 
-- **M — `src/ui/search.ts` (~530 lines) mixes five concerns:** match
-  orchestration (`refreshMatches`), arrow rendering/positioning
-  (`setArrows`/`update`/`ArrowButton`), history UI (`renderHistory`,
-  `createHistoryButton`, dropdown), keyboard-shortcut dispatch, and DOM helpers.
-  Split arrows into `searchArrows.ts` and history into `searchHistoryView.ts`,
-  leaving `search.ts` as the coordinator. (`searchLayout.ts` is already a good
-  precedent for this.)
+- **M — `src/ui/search.ts` (~530 lines) mixed five concerns. (FIXED)** Match
+  orchestration (`refreshMatches`), arrow rendering/positioning, history UI,
+  keyboard-shortcut dispatch, and DOM helpers. Arrows moved to
+  `searchArrows.ts` and the history chips/dropdown to `searchHistoryUi.ts`,
+  leaving `search.ts` as the coordinator. (`searchLayout.ts` was the precedent.)
 
 - **M — `scripts/analytics/analyze.ts:213-767` — one ~555-line `analyze()`
-  holding ~15 mutable accumulators** (`wordAccum`, `categoryAccum`,
-  `coOccurrence`, `independentMerges`, `mistakeAccum`, `playerAccum`,
-  `playerTerms`, `termDisplay`, `searchOccurrences`, `versionAccum`,
-  `mistakeReporters`, `playerMistakeCategories`, `playerMistakeWords`,
-  `latestPingByPlayer`, plus running totals). Extract per-concern builders and
-  assemble the `Analysis` at the end.
+  holding ~15 mutable accumulators. (FIXED)** The accumulators now live in one
+  `AnalysisState` object, filled by `accumulatePings`/`accumulateBoards`/
+  `accumulatePairs`, and the `Analysis` is assembled by one builder per output
+  section (`buildOverview`, `buildCategoryStats`, `buildWordStats`,
+  `buildSearchStats`, `buildMistakes`, `buildVersions`, `buildCategoryNames`).
 
-- **M — `src/render/renderer.ts` reaches into physics internals.**
-  `renderer.ts:210-215` calls `this.world.getEffect(...)` and reads
-  `this.world.config.rejectVibrationDuration` / `mergePulseDuration`. The render
-  layer should not depend on `PhysicsConfig`; surface effects and their
-  durations through `RenderState` (or a small `RenderEffects` value).
+- **M — `src/render/renderer.ts` reached into physics internals. (FIXED)**
+  It called `this.world.getEffect(...)` and read
+  `this.world.config.rejectVibrationDuration` / `mergePulseDuration`. Effects
+  are now normalized to progress in `[0, 1]` by
+  `PhysicsWorld.getEffectProgress()` and surfaced through `RenderState.effects`,
+  so the renderer no longer takes a `PhysicsWorld` at all.
 
 - **M — `src/physics/bounds.ts` — `Bounds` is a generic geometry type living in
   the physics layer** but imported by `render/camera.ts:3` and
   `render/renderer.ts:3`. Move it to a shared geometry module.
 
-- **M — `src/input/pinch.ts:22-28` — `distance`/`midpoint` are generic vector
-  helpers in the input layer.** Physics wants `distance` (see §4) but importing
-  `input/` from `physics/` would invert the dependency direction. Move them to a
-  shared `game/vec.ts` (or `physics/`).
+- **M — `src/input/pinch.ts:22-28` — `distance`/`midpoint` were generic vector
+  helpers in the input layer. (FIXED)** Moved to `src/util/geometry.ts` (with
+  `clamp`), so physics no longer reaches into `input/`.
 
-- **M — `src/game/persistence.ts` (585 lines)** mixes save/load, version
-  migration, word-index resolution, and new-bubble placement. The restore path
-  (`restoreGame`/`restoreBubble`/`readSavedTexts`/`restoreStructure`/
-  `addMissingWords`/`placeNewBubbles`) could live in a `persistence/restore.ts`.
+- **M — `src/game/persistence.ts` (585 lines) mixed save/load, version
+  migration, word-index resolution, and new-bubble placement. (FIXED)** The
+  restore path (`restoreGame`/`restoreBubble`/`readSavedTexts`/`restoreStructure`/
+  `addMissingWords`/`placeNewBubbles` and their helpers) now lives in
+  `game/restore.ts`; `persistence.ts` keeps the save/load/tracker API and the
+  save-format types.
 
-- **L — `src/game/progress.ts:23-25` — `wordCount` is exported but never used.**
-  Every caller uses `bubble.wordIds.length` directly. Remove it or adopt it.
+- **L — `src/game/progress.ts:23-25` — `wordCount` was exported but never used.
+  (FIXED)** Removed.
 
-- **L — `src/main.ts:342-370` — the dev-only `win()` helper** is a sizeable
-  function living in the composition root. Move it to a dev module alongside
-  `ui/tuning.ts`.
+- **L — `src/main.ts:342-370` — the dev-only `win()` helper. (FIXED)** Moved to
+  `src/dev/win.ts` (`winGame`), with the composition root passing the save,
+  search-refresh, and completion hooks.
 
 - **L — `src/ui/winScreen.ts` (421 lines)** bundles link rendering, timeline row
   rendering, and clipboard fallback. The pure model is already split into
@@ -232,15 +231,16 @@ of misplaced types/helpers, and a muddled data-validation boundary.
 
 ### Checklist
 
-- [ ] Split `src/ui/search.ts` into coordinator + arrows + history view.
-- [ ] Split `scripts/analytics/analyze.ts`'s `analyze()` into per-concern builders.
-- [ ] Pass physics effects/durations to the renderer via `RenderState` instead of
-      importing `PhysicsWorld` config.
-- [ ] Move `Bounds` and the `distance`/`midpoint` helpers to a shared geometry
-      module.
-- [ ] Consider splitting `persistence.ts`'s restore path into its own file.
-- [ ] Remove or use `progress.ts`'s `wordCount`.
-- [ ] Move `main.ts`'s dev `win()` helper into a dev module.
+- [x] Split `src/ui/search.ts` into coordinator + arrows + history view
+      (`searchArrows.ts`, `searchHistoryUi.ts`).
+- [x] Split `scripts/analytics/analyze.ts`'s `analyze()` into per-concern builders.
+- [x] Pass physics effects/durations to the renderer via `RenderState` instead
+      of importing `PhysicsWorld` config (the renderer no longer takes a world).
+- [x] Move the `distance`/`midpoint` helpers to a shared geometry module
+      (`util/geometry.ts`). (`Bounds` still lives in `physics/bounds.ts`.)
+- [x] Split `persistence.ts`'s restore path into `game/restore.ts`.
+- [x] Remove `progress.ts`'s unused `wordCount`.
+- [x] Move `main.ts`'s dev `win()` helper into `dev/win.ts`.
 
 ---
 
@@ -383,16 +383,21 @@ pragmatic, but a few places mutate the same object from surprising directions.
   mutates `bubble.label/hue/revealed`; `analytics` reads it. Acceptable for a
   game, but there is no single owner of "what changed".
 
-- **M — `src/ui/bubbleDialog.ts:146` writes state on open.**
-  `if (bubble.hue === null && !isFull) emit()` fires `onChange` during
-  construction, so merely *opening* the dialog runs `saves.markDirty()`,
+- **M — `src/ui/bubbleDialog.ts:146` wrote state on open. (FIXED)**
+  `if (bubble.hue === null && !isFull) emit()` fired `onChange` during
+  construction, so merely *opening* the dialog ran `saves.markDirty()`,
   `saves.save(state)`, and `search?.refresh()` (`main.ts:199-211`). A read
-  action has a write side effect. Apply the default hue to the preview only.
+  action had a write side effect. Applying the default hue "to the preview
+  only" is not safe here: the 30s periodic autosave (`main.ts:473`) would
+  persist any transient `bubble.hue` mutation anyway. The dialog now leaves an
+  uncoloured group uncoloured and pre-selects no swatch, so opening it writes
+  nothing.
 
-- **M — `src/ui/winScreen.ts:85,187-195` captures stats once at construction.**
-  `main.ts:108-123` creates the win screen once and reuses it via `show()`, so
-  reopening "Results" after further play shows stale stats/timeline. Recompute
-  in `show()` (or document the staleness).
+- **M — `src/ui/winScreen.ts:85,187-195` captured stats once at construction.
+  (FIXED)** `main.ts` creates the win screen once and reuses it via `show()`, so
+  reopening "Results" after further play showed stale stats/timeline. The
+  `stats` option is now a getter (`stats(): AnalyticsStats`) and a `render()`
+  recomputes the stats and timeline on every `show()`.
 
 - **L — `src/ui/search.ts:148-153` mirrors the DOM input value in a `query`
   variable**, then `commit()` passes both the trimmed `value` and the untrimmed
@@ -415,11 +420,15 @@ pragmatic, but a few places mutate the same object from surprising directions.
 
 ### Checklist
 
-- [ ] Document or encapsulate `PhysicsWorld`'s mutation of `GameState` positions.
-- [ ] Stop `bubbleDialog` from writing state on open.
-- [ ] Recompute win-screen stats in `show()`.
-- [ ] Collapse `search.ts`'s `value`/`query` into one canonical value.
-- [ ] Return copies (or frozen views) from `getOverlapIds`/`getRenderState`.
+- [x] Document or encapsulate `PhysicsWorld`'s mutation of `GameState` positions
+      (documented on the class).
+- [x] Stop `bubbleDialog` from writing state on open (the default hue is no
+      longer applied; see the finding above).
+- [x] Recompute win-screen stats in `show()` (the `stats` option is now a
+      getter, and a `render()` runs on every `show()`).
+- [x] Collapse `search.ts`'s `value`/`query` into one canonical value
+      (`resolveSearchCommit` now takes a single query).
+- [x] Return copies from `getOverlapIds`/`getRenderState`.
 
 ---
 
@@ -481,11 +490,9 @@ pragmatic, but a few places mutate the same object from surprising directions.
   rows. Normalise before building the key.
 
 - **L — `scripts/analytics/analyze.ts:154-165` — `isLaterPing`/`pingTime`
-  fallbacks for unparseable dates.** `isLaterPing` returns `true` whenever either
-  timestamp is unparseable (relying on "pings arrive oldest-first"), and
-  `pingTime` returns `0`, so a broken `receivedAt` sorts first and its
-  `categoryNames` can be overridden by older pings. Edge case; add an explicit
-  tiebreak.
+  fallbacks for unparseable dates. (FIXED)** The `orderedPings` sort now breaks
+  ties (and unparseable dates, which all map to `0`) by arrival order, matching
+  `isLaterPing`'s array-order fallback.
 
 - **L — `scripts/analytics/render.ts:778-780` — dead `data-sort` read and a
   lossy sort regex.** No render path ever writes `data-sort`, so the branch
@@ -536,11 +543,13 @@ pragmatic, but a few places mutate the same object from surprising directions.
 - **L — `src/ui/winScreen.ts:268-270` — `isVisible()` is defined but never
   called** (dead API surface).
 
-- **L — `src/render/circularText.ts:48-64,45` — unused layout fields**
-  (`overflow`, `ringWidth`, `innerRadius`, `CircularGlyph.fontSize`) are never
-  read by the renderer. Trim the interface or document them as public API.
-  Same for `TextLayout.width/height/overflow/fontSize` and `TextLine.itemIndex`
-  in `render/textLayout.ts:53-65`.
+- **L — `src/render/circularText.ts:48-64,45` — unused layout fields.
+  (FIXED)** `overflow`, `ringWidth`, `innerRadius`, and `CircularGlyph.fontSize`
+  were never read by the renderer. The same applied to `TextLayout.width`,
+  `height`, `overflow`, `fontSize` and `TextLine.itemIndex` in
+  `render/textLayout.ts`. These were only kept alive by the layout tests, so the
+  fields were removed and the tests rewritten to assert observable behaviour
+  (glyph positions, line text/font size/position) instead.
 
 - **L — scale notes.** `physics/solver.ts:193-206` `nudgeDuplicates` is O(n²)
   and `165-186` `isGabrielEdge` is O(n) per edge (O(n·e) overall). Fine at
@@ -551,17 +560,24 @@ pragmatic, but a few places mutate the same object from surprising directions.
 - [x] Fix `hasOpenModal` so the hidden win screen no longer disables search (H).
 - [x] Remove the dead Enter branch in `wordDialog` (and fix its comment).
 - [x] Give `confirmDialog` unique element ids.
-- [ ] Guard the effect-duration divisions in `renderer.ts`.
-- [ ] Fix the layout-cache key in `renderer.ts`.
-- [ ] Loosen `has_more` parsing and make `parseMistakePair` reject empty pairs.
-- [ ] Reconcile the `versions` sort with its comment.
-- [ ] Normalise mistake keys; add a date tiebreak in `analyze.ts`.
-- [ ] Fix the `data-sort`/sort-regex issues in `render.ts`.
-- [ ] Remove the dead drag branch and clear `hoveredId` in `pointer.ts`.
-- [ ] Match `addEffect`'s parameter order to `BubbleEffect`.
-- [ ] Cancel `partialTimer` on commit/clear; fix `winScreen.hide()` focus.
-- [ ] Cache the progress maps in `categoryProgress`/`recordCategoryCompletions`.
-- [ ] Remove dead API (`winScreen.isVisible`) and unused layout fields.
+- [x] Guard the effect-duration divisions in `renderer.ts` (`ratio()` helper).
+- [x] Fix the layout-cache key in `renderer.ts` (key on the resolved words).
+- [x] Loosen `has_more` parsing (`Boolean(...)`) and make `mistakePair` reject
+      empty pairs.
+- [x] Reconcile the `versions` sort with its comment (now newest-activity first).
+- [x] Normalise mistake keys in `analyze.ts`.
+- [x] Add a date tiebreak for unparseable `receivedAt` in `analyze.ts` (ties and
+      unparseable dates fall back to arrival order).
+- [x] Fix the `data-sort`/sort-regex issues in `render.ts` (cells can now carry
+      an explicit sort value, and the script uses it directly).
+- [x] Remove the dead drag branch and clear `hoveredId` in `pointer.ts`.
+- [x] Match `addEffect`'s parameter order to `BubbleEffect` (now a partial).
+- [x] Cancel `partialTimer` on commit/clear; fix `winScreen.hide()` focus.
+- [x] Cache the progress maps in `recordCategoryCompletions` (via
+      `completedCategoryIds`).
+- [x] Trim the unused layout fields in `circularText.ts`/`textLayout.ts`
+      (removed; the tests now assert observable behaviour).
+- [x] Remove dead API (`winScreen.isVisible`) and unused layout fields.
 
 ---
 
@@ -630,14 +646,15 @@ issues are duplicated fixtures, a few weak assertions, and some `as` casts.
 
 ### Checklist
 
-- [ ] Add `tests/helpers/` with shared `makeCategories`, storage double,
+- [x] Add `tests/helpers/` with shared `makeCategories`, storage double,
       `bubblesOf`, `makeBubble`, `FakeContext`, and fetch mocks.
-- [ ] Strengthen the weak assertions listed above.
-- [ ] Replace `as unknown as typeof fetch` casts with one typed helper.
-- [ ] Add a typed `readSavedBubbles` accessor for `persistence.test.ts`.
-- [ ] Replace `!` assertions with explicit guards.
-- [ ] Merge the redundant tests; drop the change-detector tests.
-- [ ] Add a `vitest.config.ts`.
+- [x] Strengthen the weak assertions listed above.
+- [x] Replace `as unknown as typeof fetch` casts with one typed helper
+      (`tests/helpers/fetch.ts`).
+- [x] Add a typed `readSavedBubbles` accessor for `persistence.test.ts`.
+- [x] Replace `!` assertions with explicit guards (via `must(...)`).
+- [x] Merge the redundant tests; drop the change-detector tests.
+- [x] Add a `vitest.config.ts`.
 
 ---
 
@@ -690,13 +707,17 @@ issues are duplicated fixtures, a few weak assertions, and some `as` casts.
 ### Checklist
 
 - [x] Delete or relocate `scripts/_inspect.ts`.
-- [ ] Split `analyze()` into per-concern builders.
-- [ ] Share the parse/normalise helpers between `scripts/` and `src/`.
-- [ ] Reconcile the `versions` comment/sort.
-- [ ] Hoist the duplicated `clamp` in `render.ts`.
-- [ ] Use `process.exitCode` in `validate-categories.ts`.
-- [ ] Share the categories.yaml loader; trim `fetch.ts`'s exports; trim
-      `stringList`.
+- [x] Split `analyze()` into per-concern builders (index/state, the three
+      accumulation passes, and one builder per output section).
+- [x] Share the parse/normalise helpers between `scripts/` and `src/`.
+- [x] Reconcile the `versions` comment/sort.
+- [x] Hoist the duplicated `clamp` in `render.ts` (`clampPercent`).
+- [x] Use `process.exitCode` in `validate-categories.ts`.
+- [x] Share the categories.yaml loader (`scripts/loadCategories.ts`); trim
+      `fetch.ts`'s exports; trim `stringList` (now the shared `stringArray`).
+- [x] Rename `PAIR_SEPARATOR` to the neutral `KEY_SEPARATOR`.
+- [x] Add a `getOrCreate(map, key, factory)` helper for the four hand-rolled
+      get-or-create-then-set sites.
 
 ---
 
@@ -735,8 +756,9 @@ issues are duplicated fixtures, a few weak assertions, and some `as` casts.
 
 ### Checklist
 
-- [ ] Fix `specs.md` typos and finish the incomplete sentence.
-- [ ] Align the CI Node version with `.nvmrc`.
+- [x] Add a superseded banner to `20X20_COMPRESSION_TASK.md`.
+- [x] Fix `specs.md` typos and finish the incomplete sentence.
+- [x] Align the CI Node version with `.nvmrc` (`node-version-file: '.nvmrc'`).
 
 ---
 
@@ -746,16 +768,16 @@ issues are duplicated fixtures, a few weak assertions, and some `as` casts.
 |---|---|---|
 | **H** | Search permanently disabled after "View board" **(done)** | `ui/search.ts:529`, `ui/winScreen.ts:237` |
 | M | Shared DOM helpers (`requireElement`, `focusableElements`, focus trap, modal) **(done)** | `ui/*` |
-| M | Split `analyze()` mega-function | `scripts/analytics/analyze.ts` |
-| M | Split `search.ts` into coordinator + arrows + history | `ui/search.ts` |
+| M | Split `analyze()` mega-function **(done)** | `scripts/analytics/analyze.ts` |
+| M | Split `search.ts` into coordinator + arrows + history **(done)** | `ui/search.ts` |
 | M | Type hole at the YAML boundary **(done)** | `data/schema.ts:29`, `data/validate.ts:48` |
 | M | Unify hash / `defaultStorage` / `clampToBounds` / `distance` **(done)** | multiple |
-| M | `bubbleDialog` writes state on open | `ui/bubbleDialog.ts:146` |
+| M | `bubbleDialog` writes state on open **(done)** | `ui/bubbleDialog.ts:146` |
 | M | Duplicate confirm-dialog ids; dead `wordDialog` Enter branch **(done)** | `ui/confirmDialog.ts`, `ui/wordDialog.ts` |
-| M | `has_more` strictness; `parseMistakePair` empty pairs | `scripts/analytics/fetch.ts` |
-| M | Win-screen stats go stale on reuse | `ui/winScreen.ts` |
-| L | Weak test assertions; duplicated test fixtures | `tests/*` |
-| L | Stale/incorrect comments; `types.ts` stray `/**` | multiple |
+| M | `has_more` strictness; `parseMistakePair` empty pairs **(done)** | `scripts/analytics/fetch.ts` |
+| M | Win-screen stats go stale on reuse **(done)** | `ui/winScreen.ts` |
+| L | Weak test assertions; duplicated test fixtures **(done)** | `tests/*` |
+| L | Stale/incorrect comments; `types.ts` stray `/**` **(done)** | multiple |
 | L | `_inspect.ts` scratch file **(done)** | `scripts/` |
 
 ### Done
@@ -789,3 +811,32 @@ issues are duplicated fixtures, a few weak assertions, and some `as` casts.
       `categoryName`/`findBubbleById` (`game/lookup.ts`), the JSON-coercion
       helpers (`analytics/parse.ts`), and the backend constants
       (`analytics/endpoint.ts`).
+- [x] Split `scripts/analytics/analyze.ts`'s ~555-line `analyze()` into a state
+      object plus per-concern passes (`accumulatePings`, `accumulateBoards`,
+      `accumulatePairs`) and one builder per output section.
+- [x] Split `src/ui/search.ts` into a coordinator plus `searchArrows.ts`
+      (edge arrows) and `searchHistoryUi.ts` (chips + dropdown).
+- [x] Stop `bubbleDialog` writing state on open; recompute win-screen stats on
+      every `show()`; collapse `search.ts`'s `value`/`query`; return snapshots
+      from `getOverlapIds`/`getRenderState`.
+- [x] Fix the remaining correctness items: `renderer` divide-by-zero and
+      layout-cache key; `has_more`/empty mistake pairs; the `versions` sort;
+      normalised mistake keys; `data-sort` in the dashboard; the dead
+      `pointer` drag branch and stale `hoveredId`; `addEffect`'s parameter
+      order; `partialTimer` cancellation; `winScreen.hide()` focus; and the
+      `recordCategoryCompletions` map recomputation.
+- [x] Improve the test suite: `tests/helpers/` fixtures, a typed `mockFetch`,
+      `readSavedBubbles`, stronger assertions, merged/dropped redundant tests,
+      and a `vitest.config.ts`.
+- [x] Docs/config: superseded banner on `20X20_COMPRESSION_TASK.md`, `specs.md`
+      typos and the unfinished sentence, and CI Node pinned to `.nvmrc`.
+- [x] Remove the layout fields that only the tests read (`CircularTextLayout`
+      `overflow`/`ringWidth`/`innerRadius`, `CircularGlyph.fontSize`,
+      `TextLayout` `width`/`height`/`overflow`/`fontSize`, `TextLine.itemIndex`)
+      and rewrite the layout tests to assert observable behaviour.
+- [x] Surface physics effects through `RenderState.effects`
+      (`PhysicsWorld.getEffectProgress`), so the renderer no longer depends on
+      `PhysicsWorld`/`PhysicsConfig`.
+- [x] Split `persistence.ts`'s restore path into `game/restore.ts`.
+- [x] Move `main.ts`'s dev `win()` helper into `dev/win.ts`.
+- [x] Add an explicit arrival-order tiebreak to `analyze.ts`'s ping ordering.

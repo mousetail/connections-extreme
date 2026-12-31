@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_ZOOM } from '../src/game/constants.ts'
-import type { Bubble } from '../src/game/types.ts'
 import { Camera } from '../src/render/camera.ts'
+import { makeBubble } from './helpers/index.ts'
 
 const bounds = { minX: -1000, minY: -1000, maxX: 1000, maxY: 1000 }
 
@@ -9,20 +9,6 @@ function makeCamera(width = 800, height = 600): Camera {
   const camera = new Camera(bounds)
   camera.setViewport(width, height)
   return camera
-}
-
-function makeBubble(x: number, y: number, radius = 20): Bubble {
-  return {
-    id: `bubble-${x}-${y}`,
-    categoryId: 'category',
-    wordIds: ['word'],
-    position: { x, y },
-    radius,
-    label: null,
-    hue: null,
-    hueManual: false,
-    revealed: false,
-  }
 }
 
 describe('Camera', () => {
@@ -85,7 +71,10 @@ describe('Camera', () => {
   it('fits and centres the view on all bubbles', () => {
     const camera = makeCamera(800, 600)
 
-    camera.fitToBubbles([makeBubble(-100, -50), makeBubble(100, 50)], 0)
+    camera.fitToBubbles(
+      [makeBubble({ x: -100, y: -50, radius: 20 }), makeBubble({ x: 100, y: 50, radius: 20 })],
+      0,
+    )
 
     expect(camera.x).toBeCloseTo(0)
     expect(camera.y).toBeCloseTo(0)

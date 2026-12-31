@@ -15,6 +15,50 @@ import {
   type TimelineEntry,
 } from './winScreenModel.ts'
 
+interface WinScreenLink {
+  label: string
+  href: string
+  /** Optional 512x64 thumbnail, relative to the site root. */
+  image?: string
+}
+
+/**
+ * "More from the mousetail" links shown at the bottom of the victory screen.
+ * Thumbnails are pre-cropped 512x64 banners served from `public/links`.
+ */
+const WIN_SCREEN_LINKS: readonly WinScreenLink[] = [
+  {
+    label: 'Bluesky',
+    href: 'https://bsky.app/profile/themousetail.bsky.social',
+    image: 'links/bsky.png',
+  },
+  {
+    label: 'Fairy Chess',
+    href: 'https://fairy-chess.com',
+    image: 'links/fairy-chess.png',
+  },
+  {
+    label: 'Travel Deckbuilder',
+    href: 'https://mousetail.github.io/travel-deckbuilder/',
+    image: 'links/travel-deckbuilder.png',
+  },
+  {
+    label: 'How Normal Am I',
+    href: 'https://mousetail.github.io/how-normal-am-i/',
+    image: 'links/how-normal-am-i.png',
+  },
+  {
+    label: 'Improv or Dream',
+    href: 'https://mousetail.github.io/improv-or-dream/',
+    image: 'links/improv-or-dream.png',
+  },
+  {
+    label: 'mousetail.nl',
+    href: 'https://mousetail.nl',
+    image: 'links/mousetail.png',
+  },
+]
+
 export interface WinScreenOptions {
   state: GameState
   stats: AnalyticsStats
@@ -88,6 +132,11 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
         <button type="button" class="dialog-button" data-action="new-game">New game</button>
         <span class="win-copy-status" role="status" data-field="copy-status"></span>
       </div>
+
+      <section class="win-links">
+        <h2 class="win-section-title">Check my other stuff also</h2>
+        <ul class="win-links-list" data-field="links"></ul>
+      </section>
     </div>
   `
 
@@ -129,6 +178,11 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
     element,
     '[data-field="copy-status"]',
   )
+  const linksList = requireElement<HTMLElement>(element, '[data-field="links"]')
+
+  for (const link of WIN_SCREEN_LINKS) {
+    linksList.append(renderLink(link))
+  }
 
   const completionMerges = latestCompletionMerges(state)
   subtitle.textContent =
@@ -215,6 +269,42 @@ export function createWinScreen(options: WinScreenOptions): WinScreen {
       return !element.hidden
     },
   }
+}
+
+function renderLink(link: WinScreenLink): HTMLLIElement {
+  const item = document.createElement('li')
+  item.className = 'win-link'
+
+  const anchor = document.createElement('a')
+  anchor.className = 'win-link-anchor'
+  anchor.href = link.href
+  anchor.target = '_blank'
+  anchor.rel = 'noopener noreferrer'
+
+  if (link.image !== undefined) {
+    const thumb = document.createElement('img')
+    thumb.className = 'win-link-thumb'
+    thumb.src = link.image
+    thumb.alt = ''
+    thumb.width = 512
+    thumb.height = 64
+    // Fall back to a text-only card if the banner is missing.
+    thumb.addEventListener('error', () => {
+      thumb.remove()
+      item.classList.add('win-link-no-thumb')
+    })
+    anchor.append(thumb)
+  } else {
+    item.classList.add('win-link-no-thumb')
+  }
+
+  const label = document.createElement('span')
+  label.className = 'win-link-label'
+  label.textContent = link.label
+  anchor.append(label)
+
+  item.append(anchor)
+  return item
 }
 
 function renderTimelineRow(

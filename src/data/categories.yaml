@@ -54,7 +54,7 @@ categories:
       - "He Who Watches"
       - "Duck Detective: The Secret Salami"
       - "Funeral for the Sun"
-      - "Animal Well"
+      - "A Good Snowman is Hard to Build"
       - "Red Pearls of Borneo"
       - "Deductopia"
       - "The Room"
@@ -66,7 +66,6 @@ categories:
       - "Can of Wormholes"
       - "Stephen's Sausage Roll"
 
-  # Incomplete: 17 items. Needs 3 more before it can be enabled.
   - id: train-companies
     name: "Train Companies"
     enabled: false
@@ -337,7 +336,7 @@ categories:
       - "Spruce"
 
   - id: toolbox-contents
-    name: "Toolbox Contents"
+    name: "Tools"
     enabled: true
     items:
       - "Hammer"
@@ -358,7 +357,7 @@ categories:
       - "Spirit Level"
       - "Sandpaper"
       - "Chisel"
-      - "Plane"
+      - "Angle Grinder"
       - "Crowbar"
 
   - id: architectural-elements
@@ -397,15 +396,15 @@ categories:
       - "Trapezoid"
       - "Parallelogram"
       - "Rhombus"
-      - "Parabola"
-      - "Hyperbola"
+      - "Triangular Prism"
+      - "Tetrahedron"
       - "Triangle"
       - "Cone"
       - "Pentagon"
       - "Octagon"
       - "Semicircle"
       - "Crescent"
-      - "Cross"
+      - "Tesseract"
       - "Sphere"
       - "Torus"
       - "Cube"
@@ -487,7 +486,7 @@ categories:
       - "Boxing"
 
   - id: trades
-    name: "Trades"
+    name: "Professions"
     enabled: true
     items:
       - "Plumber"

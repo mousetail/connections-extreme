@@ -128,8 +128,10 @@ export function createBubbleDialog(
 
   swatchButtons.forEach((button, index) => {
     button.addEventListener('click', () => {
-      const changed = SWATCH_HUES[index] !== hue
-      hue = SWATCH_HUES[index]
+      const swatchHue = SWATCH_HUES[index]
+      if (swatchHue === undefined) return
+      const changed = swatchHue !== hue
+      hue = swatchHue
       hueManual = true
       selected = index
       updateSwatches()
@@ -182,10 +184,9 @@ export function createBubbleDialog(
 
     if (event.key === 'Tab') {
       const items = focusableElements(element)
-      if (items.length === 0) return
-
       const first = items[0]
       const last = items[items.length - 1]
+      if (first === undefined || last === undefined) return
 
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault()

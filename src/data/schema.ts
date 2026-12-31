@@ -1,4 +1,5 @@
 import { parse } from 'yaml'
+import { isRecord } from '../util/guards.ts'
 
 export interface CategoryConfig {
   id: string
@@ -7,17 +8,24 @@ export interface CategoryConfig {
   items: string[]
 }
 
+/** A category configuration whose fields have all been validated. */
 export interface CategoriesFile {
   categories: CategoryConfig[]
 }
 
+/** The parsed YAML before validation: only the top-level shape is known. */
+export interface RawCategoriesFile {
+  categories: unknown[]
+}
+
 /**
- * Parse the category YAML source into the raw config shape.
+ * Parse the category YAML source.
  *
- * This only checks the top-level structure. Semantic rules (enabled count,
- * item counts, overlaps) live in `validateCategories`.
+ * Only the top-level shape is checked, so the result is the raw parsed value:
+ * each category's fields are not yet known to be valid. Pass it to
+ * `validateCategories`, the only function that produces validated categories.
  */
-export function parseCategories(source: string): CategoriesFile {
+export function parseCategories(source: string): RawCategoriesFile {
   const parsed: unknown = parse(source)
 
   if (!isRecord(parsed) || !Array.isArray(parsed.categories)) {
@@ -26,9 +34,5 @@ export function parseCategories(source: string): CategoriesFile {
     )
   }
 
-  return parsed as unknown as CategoriesFile
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+  return { categories: parsed.categories }
 }

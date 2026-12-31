@@ -1,6 +1,7 @@
 import { currentMerges } from '../game/mergeTree.ts'
 import { normalizeSearchText } from '../game/search.ts'
 import type { Bubble, GameState, MergeNode } from '../game/types.ts'
+import { isRecord } from '../util/guards.ts'
 import { compressMerges } from './mergeCompression.ts'
 import { loadPlayerId, type PlayerIdStorage } from './playerId.ts'
 import {
@@ -229,8 +230,8 @@ export async function submitAnalytics(
 async function readCursor(response: Response): Promise<string | null> {
   try {
     const body: unknown = await response.json()
-    if (typeof body === 'object' && body !== null) {
-      const cursor = (body as Record<string, unknown>).cursor
+    if (isRecord(body)) {
+      const cursor = body.cursor
       if (typeof cursor === 'string' && cursor !== '') return cursor
     }
   } catch {
@@ -474,7 +475,9 @@ function categoryNamesFor(
       if (bubble.label === null) continue
       if (!names.includes(bubble.label)) names.push(bubble.label)
     }
-    result[categoryId] = names.length === 1 ? names[0] : names
+    const only = names[0]
+    result[categoryId] =
+      names.length === 1 && only !== undefined ? only : names
   }
 
   return result

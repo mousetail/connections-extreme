@@ -6,6 +6,7 @@ import {
   isCompressedMergeNode,
 } from '../src/analytics/mergeCompression.ts'
 import type { MergeNode } from '../src/game/types.ts'
+import { must } from './support.ts'
 
 /** Compress `next` against `previous`, the way a ping would. */
 function compress(previous: MergeNode[][], next: MergeNode[][]) {
@@ -41,7 +42,7 @@ describe('reference numbering', () => {
         merges: compressMerges(next, previous),
       },
     ]
-    expect(decompressPings(pings)[1].merges).toEqual(next)
+    expect(must(decompressPings(pings)[1]).merges).toEqual(next)
   })
 })
 
@@ -168,7 +169,7 @@ describe('decompressPings', () => {
 
     // The third ping names cursor 0 (its own previous ping), not the previous
     // ping by player id (cursor 100), so the two tabs do not corrupt it.
-    expect(decompressPings(pings)[2].merges).toEqual([['Alpha', 'Gamma']])
+    expect(must(decompressPings(pings)[2]).merges).toEqual([['Alpha', 'Gamma']])
   })
 
   it('throws when a mergeBaseCursor names a ping that is not present', () => {

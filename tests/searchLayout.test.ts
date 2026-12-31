@@ -5,6 +5,7 @@ import {
   spreadArrows,
   type SearchArrow,
 } from '../src/ui/searchLayout.ts'
+import { must } from './support.ts'
 
 describe('edgePoint', () => {
   it('intersects the right edge', () => {
@@ -63,10 +64,10 @@ describe('spreadArrows', () => {
     const spread = spreadArrows(arrows)
 
     expect(spread).toHaveLength(2)
-    expect(spread[0].x).toBeCloseTo(100)
-    expect(spread[1].x).toBeCloseTo(100)
-    expect(spread[0].y).toBeCloseTo(100 - 17)
-    expect(spread[1].y).toBeCloseTo(100 + 17)
+    expect(must(spread[0]).x).toBeCloseTo(100)
+    expect(must(spread[1]).x).toBeCloseTo(100)
+    expect(must(spread[0]).y).toBeCloseTo(100 - 17)
+    expect(must(spread[1]).y).toBeCloseTo(100 + 17)
   })
 
   it('does not move arrows pointing in different directions', () => {

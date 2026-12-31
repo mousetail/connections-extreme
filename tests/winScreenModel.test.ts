@@ -6,6 +6,7 @@ import {
   formatShareText,
   timelineMaxMerges,
 } from '../src/ui/winScreenModel.ts'
+import { must } from './support.ts'
 
 function makeState(): ReturnType<typeof createGame> {
   const categories: CategoryConfig[] = [
@@ -38,8 +39,8 @@ describe('buildTimeline', () => {
       medianCompletedPlayers: 4,
       medianSampleSize: 5,
     })
-    expect(entries[2].yourMerges).toBeNull()
-    expect(entries[2].medianMerges).toBeNull()
+    expect(must(entries[2]).yourMerges).toBeNull()
+    expect(must(entries[2]).medianMerges).toBeNull()
   })
 
   it('breaks completion-time ties by the largest median completion', () => {

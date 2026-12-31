@@ -4,6 +4,7 @@ import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
 import { createGame } from '../src/game/createGame.ts'
 import type { Bubble, GameState, Word } from '../src/game/types.ts'
 import { PhysicsWorld } from '../src/physics/world.ts'
+import { must } from './support.ts'
 
 const MIN_GAP = 2 * BASE_BUBBLE_RADIUS
 const MAX_GAP = 3 * BASE_BUBBLE_RADIUS
@@ -26,6 +27,7 @@ function makeBubble(
     radius: BASE_BUBBLE_RADIUS * Math.sqrt(wordCount),
     label: null,
     hue: null,
+    hueManual: false,
     revealed: false,
   }
 }
@@ -310,8 +312,8 @@ describe('PhysicsWorld', () => {
 
     for (let i = 0; i < state.bubbles.length; i += 1) {
       for (let j = i + 1; j < state.bubbles.length; j += 1) {
-        const a = state.bubbles[i]
-        const b = state.bubbles[j]
+        const a = must(state.bubbles[i])
+        const b = must(state.bubbles[j])
         const d = Math.hypot(
           a.position.x - b.position.x,
           a.position.y - b.position.y,

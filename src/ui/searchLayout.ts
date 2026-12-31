@@ -80,11 +80,12 @@ export function spreadArrows(
 
   for (const arrow of sorted) {
     const group = groups[groups.length - 1]
+    const first = group === undefined ? undefined : group[0]
 
     if (
       group !== undefined &&
-      Math.abs(angleDelta(group[0].angle, arrow.angle)) <
-        ANGLE_GROUP_THRESHOLD
+      first !== undefined &&
+      Math.abs(angleDelta(first.angle, arrow.angle)) < ANGLE_GROUP_THRESHOLD
     ) {
       group.push(arrow)
     } else {

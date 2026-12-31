@@ -7,6 +7,7 @@ import {
   type SolverBody,
   type SolverOptions,
 } from '../src/physics/solver.ts'
+import { must } from './support.ts'
 
 const MIN_GAP = 2 * BASE_BUBBLE_RADIUS
 const MAX_GAP = 3 * BASE_BUBBLE_RADIUS
@@ -48,16 +49,16 @@ describe('solvePositions', () => {
   it('pushes overlapping bubbles apart to the ideal gap', () => {
     const solved = solvePositions([body(0, 0), body(10, 0)], bounds, options)
 
-    expect(pairGap(solved[0], solved[1])).toBeGreaterThanOrEqual(MIN_GAP)
-    expect(pairGap(solved[0], solved[1])).toBeLessThanOrEqual(MAX_GAP)
+    expect(pairGap(must(solved[0]), must(solved[1]))).toBeGreaterThanOrEqual(MIN_GAP)
+    expect(pairGap(must(solved[0]), must(solved[1]))).toBeLessThanOrEqual(MAX_GAP)
   })
 
   it('pulls bubbles that are farther apart than the ideal gap', () => {
     const solved = solvePositions([body(0, 0), body(300, 0)], bounds, options)
 
-    expect(distance(solved[0], solved[1])).toBeLessThan(300)
-    expect(pairGap(solved[0], solved[1])).toBeGreaterThanOrEqual(MIN_GAP)
-    expect(pairGap(solved[0], solved[1])).toBeLessThanOrEqual(MAX_GAP)
+    expect(distance(must(solved[0]), must(solved[1]))).toBeLessThan(300)
+    expect(pairGap(must(solved[0]), must(solved[1]))).toBeGreaterThanOrEqual(MIN_GAP)
+    expect(pairGap(must(solved[0]), must(solved[1]))).toBeLessThanOrEqual(MAX_GAP)
   })
 
   it('leaves bubbles at the ideal gap untouched', () => {
@@ -68,8 +69,8 @@ describe('solvePositions', () => {
       options,
     )
 
-    expect(solved[0].x).toBeCloseTo(-rest / 2)
-    expect(solved[1].x).toBeCloseTo(rest / 2)
+    expect(must(solved[0]).x).toBeCloseTo(-rest / 2)
+    expect(must(solved[1]).x).toBeCloseTo(rest / 2)
   })
 
   it('separates perfectly overlapping bubbles deterministically', () => {
@@ -79,9 +80,9 @@ describe('solvePositions', () => {
     const second = solvePositions(bodies, bounds, options)
 
     expect(first).toEqual(second)
-    expect(distance(first[0], first[1])).toBeGreaterThan(0)
-    expect(Number.isFinite(first[0].x)).toBe(true)
-    expect(Number.isFinite(first[0].y)).toBe(true)
+    expect(distance(must(first[0]), must(first[1]))).toBeGreaterThan(0)
+    expect(Number.isFinite(must(first[0]).x)).toBe(true)
+    expect(Number.isFinite(must(first[0]).y)).toBe(true)
   })
 
   it('contracts a sparse cluster with an interior point', () => {
@@ -115,8 +116,8 @@ describe('solvePositions', () => {
     const solved = solvePositions(bodies, bounds, options)
 
     for (let index = 0; index < bodies.length; index += 1) {
-      expect(solved[index].x).toBeCloseTo(bodies[index].position.x, 0)
-      expect(solved[index].y).toBeCloseTo(bodies[index].position.y, 0)
+      expect(must(solved[index]).x).toBeCloseTo(must(bodies[index]).position.x, 0)
+      expect(must(solved[index]).y).toBeCloseTo(must(bodies[index]).position.y, 0)
     }
   })
 
@@ -152,16 +153,16 @@ describe('solvePositions', () => {
   it('clamps solved positions to the world bounds', () => {
     const solved = solvePositions([body(5000, 5000)], bounds, options)
 
-    expect(solved[0].x).toBeLessThanOrEqual(bounds.maxX - BASE_BUBBLE_RADIUS)
-    expect(solved[0].y).toBeLessThanOrEqual(bounds.maxY - BASE_BUBBLE_RADIUS)
+    expect(must(solved[0]).x).toBeLessThanOrEqual(bounds.maxX - BASE_BUBBLE_RADIUS)
+    expect(must(solved[0]).y).toBeLessThanOrEqual(bounds.maxY - BASE_BUBBLE_RADIUS)
   })
 
   it('does not mutate the input bodies', () => {
     const bodies = [body(0, 0), body(10, 0)]
     solvePositions(bodies, bounds, options)
 
-    expect(bodies[0].position).toEqual({ x: 0, y: 0 })
-    expect(bodies[1].position).toEqual({ x: 10, y: 0 })
+    expect(must(bodies[0]).position).toEqual({ x: 0, y: 0 })
+    expect(must(bodies[1]).position).toEqual({ x: 10, y: 0 })
   })
 })
 

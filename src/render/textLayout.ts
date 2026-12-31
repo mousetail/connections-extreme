@@ -314,22 +314,21 @@ function flowLayout(
   }
 
   for (const item of items) {
+    const previous = current[current.length - 1]
     const gap =
-      current.length === 0
+      previous === undefined
         ? 0
-        : horizontalGap(current[current.length - 1].block, item.block, options)
+        : horizontalGap(previous.block, item.block, options)
 
     if (
-      current.length > 0 &&
+      previous !== undefined &&
       currentWidth + gap + item.block.width > innerWidth
     ) {
       flush()
     }
 
-    const nextGap =
-      current.length === 0
-        ? 0
-        : horizontalGap(current[current.length - 1].block, item.block, options)
+    // After a flush the row is empty, so the gap is dropped.
+    const nextGap = current.length === 0 ? 0 : gap
 
     currentWidth += nextGap + item.block.width
     currentHeight = Math.max(currentHeight, item.block.height)
@@ -340,9 +339,12 @@ function flowLayout(
 
   let total = 0
   for (let index = 0; index < rows.length; index += 1) {
-    total += rows[index].height
-    if (index < rows.length - 1) {
-      total += verticalGap(rows[index], rows[index + 1], options)
+    const row = rows[index]
+    if (row === undefined) continue
+    total += row.height
+    const next = rows[index + 1]
+    if (next !== undefined) {
+      total += verticalGap(row, next, options)
     }
   }
 
@@ -352,17 +354,18 @@ function flowLayout(
 
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
     const row = rows[rowIndex]
+    if (row === undefined) continue
     maxWidth = Math.max(maxWidth, row.width)
     let cursorX = -row.width / 2
 
     for (let itemIndex = 0; itemIndex < row.items.length; itemIndex += 1) {
       const item = row.items[itemIndex]
+      if (item === undefined) continue
       if (itemIndex > 0) {
-        cursorX += horizontalGap(
-          row.items[itemIndex - 1].block,
-          item.block,
-          options,
-        )
+        const previousItem = row.items[itemIndex - 1]
+        if (previousItem !== undefined) {
+          cursorX += horizontalGap(previousItem.block, item.block, options)
+        }
       }
 
       const blockTop = cursorY + (row.height - item.block.height) / 2
@@ -372,8 +375,10 @@ function flowLayout(
         lineIndex < item.block.lines.length;
         lineIndex += 1
       ) {
+        const text = item.block.lines[lineIndex]
+        if (text === undefined) continue
         lines.push({
-          text: item.block.lines[lineIndex],
+          text,
           fontSize: item.block.fontSize,
           x: blockCenterX,
           offset:
@@ -388,8 +393,9 @@ function flowLayout(
     }
 
     cursorY += row.height
-    if (rowIndex < rows.length - 1) {
-      cursorY += verticalGap(row, rows[rowIndex + 1], options)
+    const nextRow = rows[rowIndex + 1]
+    if (nextRow !== undefined) {
+      cursorY += verticalGap(row, nextRow, options)
     }
   }
 

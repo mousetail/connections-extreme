@@ -13,6 +13,7 @@ import {
   type SaveStorage,
 } from '../src/game/persistence.ts'
 import { PhysicsWorld } from '../src/physics/world.ts'
+import { must, pair, quad, savedBubbles, stringArray } from './support.ts'
 
 class MemoryStorage implements SaveStorage {
   private readonly data = new Map<string, string>()
@@ -71,7 +72,7 @@ describe('saveGame / loadGame', () => {
   it('round-trips bubbles, labels, colours, mistakes, and status', () => {
     const categories = makeCategories(2, 2)
     const state = createGame({ categories, seed: 3, now: 1000 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     const merged = tryMerge(state, first.id, second.id)
     if (merged.kind !== 'merged') throw new Error('expected a merge')
@@ -116,7 +117,7 @@ describe('saveGame / loadGame', () => {
   it('round-trips the merge structure', () => {
     const categories = makeCategories(1, 4)
     const state = createGame({ categories, seed: 1 })
-    const [first, second, third, fourth] = bubblesOf(state, 'category-0')
+    const [first, second, third, fourth] = quad(bubblesOf(state, 'category-0'))
 
     tryMerge(state, second.id, third.id)
     tryMerge(state, first.id, second.id)
@@ -136,7 +137,7 @@ describe('saveGame / loadGame', () => {
   it('reconstructs a missing merge structure', () => {
     const categories = makeCategories(1, 2)
     const state = createGame({ categories, seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     tryMerge(state, first.id, second.id)
 
@@ -144,7 +145,7 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const saved = readSaved(storage)
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
+    const bubbles = savedBubbles(saved)
     for (const bubble of bubbles) delete bubble.structure
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
@@ -154,8 +155,8 @@ describe('saveGame / loadGame', () => {
       (bubble) => bubble.id === first.id,
     )
     expect(restoredBubble?.structure).toEqual([
-      state.words.get(first.wordIds[0])?.text,
-      state.words.get(first.wordIds[1])?.text,
+      state.words.get(must(first.wordIds[0]))?.text,
+      state.words.get(must(first.wordIds[1]))?.text,
     ])
   })
 
@@ -190,7 +191,7 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const changed = makeCategories(2, 2)
-    changed[0].items.pop()
+    must(changed[0]).items.pop()
 
     const restored = loadGame(changed, storage)
     expect(restored).not.toBeNull()
@@ -263,8 +264,8 @@ describe('saveGame / loadGame', () => {
     let minGap = Infinity
     for (let i = 0; i < restored.bubbles.length; i += 1) {
       for (let j = i + 1; j < restored.bubbles.length; j += 1) {
-        const a = restored.bubbles[i]
-        const b = restored.bubbles[j]
+        const a = must(restored.bubbles[i])
+        const b = must(restored.bubbles[j])
         const distance = Math.hypot(
           a.position.x - b.position.x,
           a.position.y - b.position.y,
@@ -285,7 +286,7 @@ describe('saveGame / loadGame', () => {
   it('keeps groups when items are reordered', () => {
     const categories = makeCategories(1, 3)
     const state = createGame({ categories, seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     const merged = tryMerge(state, first.id, second.id)
     if (merged.kind !== 'merged') throw new Error('expected a merge')
@@ -298,7 +299,7 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const reordered = makeCategories(1, 3)
-    reordered[0].items.reverse()
+    must(reordered[0]).items.reverse()
 
     const restored = loadGame(reordered, storage)
     expect(restored).not.toBeNull()
@@ -314,7 +315,7 @@ describe('saveGame / loadGame', () => {
   it('removes renamed items from groups and adds the new item separately', () => {
     const categories = makeCategories(1, 2)
     const state = createGame({ categories, seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     const merged = tryMerge(state, first.id, second.id)
     if (merged.kind !== 'merged') throw new Error('expected a merge')
@@ -326,7 +327,7 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const renamed = makeCategories(1, 2)
-    renamed[0].items[1] = 'renamed-item'
+    must(renamed[0]).items[1] = 'renamed-item'
 
     const restored = loadGame(renamed, storage)
     expect(restored).not.toBeNull()
@@ -356,7 +357,7 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const changed = makeCategories(2, 2)
-    changed[1].enabled = false
+    must(changed[1]).enabled = false
 
     const restored = loadGame(changed, storage)
     expect(restored).not.toBeNull()
@@ -373,11 +374,11 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const saved = readSaved(storage)
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
+    const bubbles = savedBubbles(saved)
     const [a, b] = bubbles.filter(
       (bubble) => bubble.categoryId === 'category-0',
     )
-    b.words = [...(a.words as string[])]
+    must(b).words = [...stringArray(must(a).words)]
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
     const restored = loadGame(categories, storage)
@@ -396,7 +397,7 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const saved = readSaved(storage)
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
+    const bubbles = savedBubbles(saved)
     const bubble = bubbles.find(
       (candidate) => candidate.categoryId === 'category-0',
     )
@@ -419,8 +420,8 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const saved = readSaved(storage)
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
-    bubbles[0].x = null
+    const bubbles = savedBubbles(saved)
+    must(bubbles[0]).x = null
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
     expect(loadGame(categories, storage)).toBeNull()
@@ -433,13 +434,13 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const saved = readSaved(storage)
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
-    bubbles[0].radius = 9999
+    const bubbles = savedBubbles(saved)
+    must(bubbles[0]).radius = 9999
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
     const restored = loadGame(categories, storage)
     expect(restored).not.toBeNull()
-    expect(restored?.bubbles[0].radius).toBeCloseTo(BASE_BUBBLE_RADIUS)
+    expect(must(restored?.bubbles[0]).radius).toBeCloseTo(BASE_BUBBLE_RADIUS)
   })
 
   it('drops names and colours from single-word bubbles', () => {
@@ -449,28 +450,28 @@ describe('saveGame / loadGame', () => {
     saveGame(state, storage)
 
     const saved = readSaved(storage)
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
-    bubbles[0].label = 'Stale name'
-    bubbles[0].hue = 120
+    const bubbles = savedBubbles(saved)
+    must(bubbles[0]).label = 'Stale name'
+    must(bubbles[0]).hue = 120
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
     const restored = loadGame(categories, storage)
     expect(restored).not.toBeNull()
-    expect(restored?.bubbles[0].label).toBeNull()
-    expect(restored?.bubbles[0].hue).toBeNull()
+    expect(must(restored?.bubbles[0]).label).toBeNull()
+    expect(must(restored?.bubbles[0]).hue).toBeNull()
   })
 
   it('treats a missing hueManual flag as automatic', () => {
     const categories = makeCategories(1, 2)
     const state = createGame({ categories, seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
     tryMerge(state, first.id, second.id)
 
     const storage = new MemoryStorage()
     saveGame(state, storage)
 
     const saved = readSaved(storage)
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
+    const bubbles = savedBubbles(saved)
     const group = bubbles.find((bubble) => bubble.id === first.id)
     if (group === undefined) throw new Error('missing group')
     group.hue = 120
@@ -496,9 +497,9 @@ describe('saveGame / loadGame', () => {
     )
     const saved = readSaved(storage)
     saved.version = 1
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
+    const bubbles = savedBubbles(saved)
     for (const bubble of bubbles) {
-      bubble.wordIds = (bubble.words as string[]).map(
+      bubble.wordIds = stringArray(bubble.words).map(
         (text) => idByText.get(text) ?? text,
       )
       delete bubble.words
@@ -514,7 +515,7 @@ describe('saveGame / loadGame', () => {
   it('treats a renamed item as removed in a version 1 save', () => {
     const categories = makeCategories(1, 2)
     const state = createGame({ categories, seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     const merged = tryMerge(state, first.id, second.id)
     if (merged.kind !== 'merged') throw new Error('expected a merge')
@@ -528,9 +529,9 @@ describe('saveGame / loadGame', () => {
     )
     const saved = readSaved(storage)
     saved.version = 1
-    const bubbles = saved.bubbles as Array<Record<string, unknown>>
+    const bubbles = savedBubbles(saved)
     for (const bubble of bubbles) {
-      bubble.wordIds = (bubble.words as string[]).map(
+      bubble.wordIds = stringArray(bubble.words).map(
         (text) => idByText.get(text) ?? text,
       )
       delete bubble.words
@@ -538,7 +539,7 @@ describe('saveGame / loadGame', () => {
     storage.setItem(SAVE_KEY, JSON.stringify(saved))
 
     const renamed = makeCategories(1, 2)
-    renamed[0].items[1] = 'renamed-item'
+    must(renamed[0]).items[1] = 'renamed-item'
 
     const restored = loadGame(renamed, storage)
     expect(restored).not.toBeNull()

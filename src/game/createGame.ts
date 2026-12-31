@@ -43,6 +43,7 @@ export function createGame(options: CreateGameOptions): GameState {
       radius: radiusForWordCount(1),
       label: null,
       hue: null,
+      hueManual: false,
       revealed: false,
       structure: word.text,
     })

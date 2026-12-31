@@ -66,8 +66,8 @@ const bootstrap = (): void => {
     return
   }
 
-  const saved = loadGame(categories.categories)
-  const state = saved ?? createGame({ categories: categories.categories })
+  const saved = loadGame(validation.categories)
+  const state = saved ?? createGame({ categories: validation.categories })
 
   // A fresh board starts a new set of per-game analytics counters.
   const analytics = createAnalytics({
@@ -157,7 +157,9 @@ const bootstrap = (): void => {
   }
 
   const openWordDialog = (bubble: Bubble): void => {
-    const word = state.words.get(bubble.wordIds[0])
+    const wordId = bubble.wordIds[0]
+    if (wordId === undefined) return
+    const word = state.words.get(wordId)
     if (word === undefined) return
 
     const previousCamera = { x: camera.x, y: camera.y, zoom: camera.zoom }

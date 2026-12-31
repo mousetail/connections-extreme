@@ -14,7 +14,9 @@ function shuffle<T>(items: T[], random: () => number): void {
   for (let i = items.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1))
     const swap = items[i]
-    items[i] = items[j]
+    const other = items[j]
+    if (swap === undefined || other === undefined) continue
+    items[i] = other
     items[j] = swap
   }
 }
@@ -87,6 +89,7 @@ function layoutBubbles(
 
   ordered.forEach((bubble, index) => {
     const point = points[index]
+    if (point === undefined) return
     bubble.position = {
       x: point.x + (random() - 0.5) * jitter,
       y: point.y + (random() - 0.5) * jitter,

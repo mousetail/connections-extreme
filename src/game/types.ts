@@ -24,7 +24,6 @@ export interface Category {
 }
 
 /**
- /**
  * A nested record of how a bubble's words were merged.
  *
  * A string is a single word; an array is a group. Merging appends the absorbed
@@ -50,16 +49,15 @@ export interface Bubble {
   hue: number | null
   /**
    * Whether `hue` was chosen by the player rather than assigned automatically
-   * when the group first formed. Optional so older saves and test fixtures stay
-   * valid; treat a missing value as `false`.
+   * when the group first formed.
    */
-  hueManual?: boolean
+  hueManual: boolean
   /** Whether the category name has been revealed. */
   revealed: boolean
   /**
-   * How this bubble's words were merged, used for analytics. Optional so
-   * older saves and test fixtures stay valid; derive it with
-   * `structureForBubble` when absent.
+   * How this bubble's words were merged, used for analytics. Optional so older
+   * saves and test fixtures stay valid; derive it with `structureForBubble`
+   * when absent.
    */
   structure?: MergeNode
 }

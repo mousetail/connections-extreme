@@ -11,7 +11,8 @@ export function structureFromWordIds(
   words: ReadonlyMap<string, Word>,
 ): MergeNode {
   const texts = wordIds.map((wordId) => words.get(wordId)?.text ?? wordId)
-  return texts.length === 1 ? texts[0] : texts
+  const [only] = texts
+  return only !== undefined && texts.length === 1 ? only : texts
 }
 
 /** The bubble's merge structure, falling back to a flat one when absent. */

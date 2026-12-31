@@ -62,7 +62,11 @@ export function solvePositions(
   const radii = bodies.map((body) => body.radius)
 
   if (count === 1) {
-    clampToBounds(positions[0], radii[0], bounds)
+    const position = positions[0]
+    const radius = radii[0]
+    if (position !== undefined && radius !== undefined) {
+      clampToBounds(position, radius, bounds)
+    }
     return positions
   }
 
@@ -81,27 +85,52 @@ export function solvePositions(
     for (const edge of edges) {
       const a = positions[edge.a]
       const b = positions[edge.b]
+      const radiusA = radii[edge.a]
+      const radiusB = radii[edge.b]
+      const displacementA = displacements[edge.a]
+      const displacementB = displacements[edge.b]
+      if (
+        a === undefined ||
+        b === undefined ||
+        radiusA === undefined ||
+        radiusB === undefined ||
+        displacementA === undefined ||
+        displacementB === undefined
+      ) {
+        continue
+      }
+
       const dx = b.x - a.x
       const dy = b.y - a.y
       const distance = Math.sqrt(dx * dx + dy * dy)
       if (distance < 1e-6) continue
 
-      const target = radii[edge.a] + radii[edge.b] + options.targetGap
+      const target = radiusA + radiusB + options.targetGap
       const correction = (target - distance) * 0.5 * options.relaxation
       const nx = dx / distance
       const ny = dy / distance
 
       // Positive correction pushes the pair apart; negative pulls it together.
-      displacements[edge.a].x -= nx * correction
-      displacements[edge.a].y -= ny * correction
-      displacements[edge.b].x += nx * correction
-      displacements[edge.b].y += ny * correction
+      displacementA.x -= nx * correction
+      displacementA.y -= ny * correction
+      displacementB.x += nx * correction
+      displacementB.y += ny * correction
     }
 
     for (let index = 0; index < count; index += 1) {
-      positions[index].x += displacements[index].x
-      positions[index].y += displacements[index].y
-      clampToBounds(positions[index], radii[index], bounds)
+      const position = positions[index]
+      const displacement = displacements[index]
+      const radius = radii[index]
+      if (
+        position === undefined ||
+        displacement === undefined ||
+        radius === undefined
+      ) {
+        continue
+      }
+      position.x += displacement.x
+      position.y += displacement.y
+      clampToBounds(position, radius, bounds)
     }
   }
 
@@ -115,12 +144,12 @@ export function solvePositions(
  * no triangles) fall back to a simple chain so the solver always has
  * constraints to work with.
  */
-function neighbourEdges(positions: readonly Vec2[]): Edge[] {
+function neighbourEdges(positions: Vec2[]): Edge[] {
   const count = positions.length
   if (count === 2) return [{ a: 0, b: 1 }]
 
   const delaunay = Delaunator.from(
-    positions as Vec2[],
+    positions,
     (point) => point.x,
     (point) => point.y,
   )
@@ -131,24 +160,32 @@ function neighbourEdges(positions: readonly Vec2[]): Edge[] {
     const opposite = halfedges[halfedge]
     // Interior edges appear twice; keep only one half-edge. Hull edges have no
     // opposite and are kept once.
-    if (opposite !== -1 && opposite < halfedge) continue
+    if (opposite !== undefined && opposite !== -1 && opposite < halfedge) {
+      continue
+    }
 
-    edges.push({
-      a: triangles[halfedge],
-      b: triangles[nextHalfedge(halfedge)],
-    })
+    const a = triangles[halfedge]
+    const b = triangles[nextHalfedge(halfedge)]
+    if (a === undefined || b === undefined) continue
+
+    edges.push({ a, b })
   }
 
   if (edges.length === 0) {
     const order = positions
       .map((_, index) => index)
-      .sort(
-        (a, b) =>
-          positions[a].x - positions[b].x || positions[a].y - positions[b].y,
-      )
+      .sort((a, b) => {
+        const pa = positions[a]
+        const pb = positions[b]
+        if (pa === undefined || pb === undefined) return 0
+        return pa.x - pb.x || pa.y - pb.y
+      })
 
     for (let index = 1; index < order.length; index += 1) {
-      edges.push({ a: order[index - 1], b: order[index] })
+      const a = order[index - 1]
+      const b = order[index]
+      if (a === undefined || b === undefined) continue
+      edges.push({ a, b })
     }
   }
 
@@ -165,6 +202,8 @@ function neighbourEdges(positions: readonly Vec2[]): Edge[] {
 function isGabrielEdge(edge: Edge, positions: readonly Vec2[]): boolean {
   const a = positions[edge.a]
   const b = positions[edge.b]
+  if (a === undefined || b === undefined) return false
+
   const dx = b.x - a.x
   const dy = b.y - a.y
   const lengthSq = dx * dx + dy * dy
@@ -177,8 +216,10 @@ function isGabrielEdge(edge: Edge, positions: readonly Vec2[]): boolean {
   for (let index = 0; index < positions.length; index += 1) {
     if (index === edge.a || index === edge.b) continue
 
-    const px = positions[index].x - midX
-    const py = positions[index].y - midY
+    const point = positions[index]
+    if (point === undefined) continue
+    const px = point.x - midX
+    const py = point.y - midY
     if (px * px + py * py < radiusSq) return false
   }
 
@@ -192,13 +233,17 @@ function nextHalfedge(halfedge: number): number {
 /** Separate exactly coincident points so Delaunator does not drop them. */
 function nudgeDuplicates(positions: Vec2[]): void {
   for (let i = 0; i < positions.length; i += 1) {
+    const current = positions[i]
+    if (current === undefined) continue
     for (let j = 0; j < i; j += 1) {
-      const dx = positions[i].x - positions[j].x
-      const dy = positions[i].y - positions[j].y
+      const other = positions[j]
+      if (other === undefined) continue
+      const dx = current.x - other.x
+      const dy = current.y - other.y
       if (dx * dx + dy * dy < 1e-8) {
         const angle = i * GOLDEN_ANGLE
-        positions[i].x += Math.cos(angle) * 0.01
-        positions[i].y += Math.sin(angle) * 0.01
+        current.x += Math.cos(angle) * 0.01
+        current.y += Math.sin(angle) * 0.01
         break
       }
     }

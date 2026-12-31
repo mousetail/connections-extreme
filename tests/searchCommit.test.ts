@@ -13,6 +13,7 @@ function makeResult(text: string): SearchResult {
     radius: 22,
     label: null,
     hue: null,
+    hueManual: false,
     revealed: false,
   }
 

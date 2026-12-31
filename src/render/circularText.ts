@@ -278,7 +278,10 @@ function placeItems(
   }
 
   for (let index = 0; index < words.length; index += 1) {
-    const width = unitWidths[index] * fontSize
+    const word = words[index]
+    const unitWidth = unitWidths[index]
+    if (word === undefined || unitWidth === undefined) continue
+    const width = unitWidth * fontSize
     const gapWidth = items.length === 0 ? 0 : gap
 
     if (items.length > 0 && cursor + gapWidth + width > capacity) {
@@ -292,7 +295,7 @@ function placeItems(
     if (items.length > 0) {
       cursor += gap
     }
-    items.push({ word: words[index], startWidth: cursor, width })
+    items.push({ word, startWidth: cursor, width })
     cursor += width
   }
 

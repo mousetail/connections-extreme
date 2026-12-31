@@ -1,4 +1,5 @@
-import type { CategoriesFile, CategoryConfig } from './schema.ts'
+import { isRecord } from '../util/guards.ts'
+import type { CategoryConfig } from './schema.ts'
 
 /** Minimum number of enabled categories. More are allowed. */
 export const MIN_ENABLED_CATEGORIES = 20
@@ -29,6 +30,11 @@ export interface ValidationIssue {
 export interface ValidationResult {
   ok: boolean
   issues: ValidationIssue[]
+  /**
+   * The normalized categories: ids and names trimmed, non-string items dropped.
+   * Only meaningful when `ok` is true.
+   */
+  categories: CategoryConfig[]
   enabledCount: number
   enabledItemCount: number
 }
@@ -43,9 +49,9 @@ export function normalizeItem(value: string): string {
   return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
-export function validateCategories(file: CategoriesFile): ValidationResult {
+export function validateCategories(file: unknown): ValidationResult {
   const issues: ValidationIssue[] = []
-  const rawCategories: unknown = (file as { categories?: unknown }).categories
+  const rawCategories = isRecord(file) ? file.categories : undefined
 
   if (!Array.isArray(rawCategories)) {
     return {
@@ -56,6 +62,7 @@ export function validateCategories(file: CategoriesFile): ValidationResult {
           message: 'Expected a top-level "categories" array.',
         },
       ],
+      categories: [],
       enabledCount: 0,
       enabledItemCount: 0,
     }
@@ -225,11 +232,8 @@ export function validateCategories(file: CategoriesFile): ValidationResult {
   return {
     ok: issues.length === 0,
     issues,
+    categories,
     enabledCount: enabledCategories.length,
     enabledItemCount,
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

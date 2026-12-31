@@ -79,8 +79,10 @@ export class PhysicsWorld {
       this.solve(true)
 
       const moved = this.state.bubbles.some((bubble, index) => {
-        const dx = bubble.position.x - before[index].x
-        const dy = bubble.position.y - before[index].y
+        const previous = before[index]
+        if (previous === undefined) return false
+        const dx = bubble.position.x - previous.x
+        const dy = bubble.position.y - previous.y
         return dx * dx + dy * dy > epsilon * epsilon
       })
 
@@ -188,6 +190,7 @@ export class PhysicsWorld {
   findBubbleAt(point: Vec2): Bubble | null {
     for (let index = this.state.bubbles.length - 1; index >= 0; index -= 1) {
       const bubble = this.state.bubbles[index]
+      if (bubble === undefined) continue
       const dx = point.x - bubble.position.x
       const dy = point.y - bubble.position.y
       if (dx * dx + dy * dy <= bubble.radius * bubble.radius) {
@@ -277,7 +280,7 @@ export class PhysicsWorld {
       positions = solvePositions(
         positions.map((position, index) => ({
           position,
-          radius: radii[index],
+          radius: radii[index] ?? 0,
         })),
         this.bounds,
         this.solverOptions(),
@@ -288,6 +291,7 @@ export class PhysicsWorld {
 
     this.state.bubbles.forEach((bubble, index) => {
       const target = positions[index]
+      if (target === undefined) return
 
       if (immediate) {
         bubble.position.x = target.x

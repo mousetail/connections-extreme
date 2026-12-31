@@ -3,8 +3,20 @@ import {
   type PhysicsConfig,
 } from '../physics/config.ts'
 
+/** The numeric `PhysicsConfig` fields the panel exposes. */
+type TunableKey =
+  | 'solverIterations'
+  | 'solverRelaxation'
+  | 'solverPasses'
+  | 'targetGapFactor'
+  | 'animationSpeed'
+  | 'animationSnapDistance'
+  | 'mergeCenterFactor'
+  | 'rejectVibrationDuration'
+  | 'mergePulseDuration'
+
 interface SliderSpec {
-  key: keyof PhysicsConfig
+  key: TunableKey
   label: string
   min: number
   max: number

@@ -15,6 +15,7 @@ import {
   type SearchHistoryStorage,
 } from '../src/game/searchHistory.ts'
 import type { GameState } from '../src/game/types.ts'
+import { must, pair } from './support.ts'
 
 function makeState(): GameState {
   return createGame({
@@ -67,14 +68,14 @@ describe('searchBubbles', () => {
 
   it('matches player-chosen bubble labels', () => {
     const state = makeState()
-    const bubble = state.bubbles[0]
+    const bubble = must(state.bubbles[0])
     bubble.label = 'My Group'
 
     const results = searchBubbles(state, 'group')
     expect(results).toHaveLength(1)
-    expect(results[0].bubble).toBe(bubble)
-    expect(results[0].matchedText).toBe('My Group')
-    expect(results[0].labelMatch).toBe(true)
+    expect(must(results[0]).bubble).toBe(bubble)
+    expect(must(results[0]).matchedText).toBe('My Group')
+    expect(must(results[0]).labelMatch).toBe(true)
   })
 
   it('returns a merged bubble once when several of its words match', () => {
@@ -82,7 +83,7 @@ describe('searchBubbles', () => {
     const animals = state.bubbles.filter(
       (bubble) => bubble.categoryId === 'animals',
     )
-    const [first, second] = animals
+    const [first, second] = pair(animals)
 
     tryMerge(state, first.id, second.id)
 
@@ -96,8 +97,8 @@ describe('searchBubbles', () => {
     const animals = state.bubbles.filter(
       (bubble) => bubble.categoryId === 'animals',
     )
-    const [first, second] = animals
-    const absorbedWord = state.words.get(second.wordIds[0])
+    const [first, second] = pair(animals)
+    const absorbedWord = state.words.get(must(second.wordIds[0]))
 
     if (absorbedWord === undefined) throw new Error('missing word')
 
@@ -105,7 +106,7 @@ describe('searchBubbles', () => {
 
     const results = searchBubbles(state, absorbedWord.text)
     expect(results).toHaveLength(1)
-    expect(results[0].bubble).toBe(first)
+    expect(must(results[0]).bubble).toBe(first)
   })
 
   it('returns no results when nothing matches', () => {

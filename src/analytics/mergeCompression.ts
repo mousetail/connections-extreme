@@ -122,6 +122,10 @@ function compressGroup(
     }
 
     const element = group[i]
+    if (element === undefined) {
+      i += 1
+      continue
+    }
     if (typeof element === 'string') {
       result.push(element)
     } else {

@@ -82,10 +82,9 @@ export function createWordDialog(options: WordDialogOptions): WordDialog {
 
     if (event.key === 'Tab') {
       const items = focusableElements(element)
-      if (items.length === 0) return
-
       const first = items[0]
       const last = items[items.length - 1]
+      if (first === undefined || last === undefined) return
 
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault()

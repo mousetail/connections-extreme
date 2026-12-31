@@ -1,3 +1,4 @@
+import { isRecord } from '../util/guards.ts'
 import { analyticsBaseUrl } from './analytics.ts'
 
 /** Path of the public median-completion endpoint on the shared backend. */
@@ -98,10 +99,6 @@ export async function fetchCategoryMedians(
   } finally {
     clearTimeout(timer)
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isNonNegativeInteger(value: unknown): value is number {

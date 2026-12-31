@@ -35,6 +35,7 @@ import {
 } from '../src/game/mergeTree.ts'
 import { tryMerge } from '../src/game/merge.ts'
 import type { GameState } from '../src/game/types.ts'
+import { must } from './support.ts'
 
 class MemoryStorage {
   private readonly data = new Map<string, string>()
@@ -69,7 +70,7 @@ function makeTwoCategoryState(): GameState {
 
 function bubbleFor(state: GameState, text: string) {
   const bubble = state.bubbles.find((candidate) => {
-    const word = state.words.get(candidate.wordIds[0])
+    const word = state.words.get(must(candidate.wordIds[0]))
     return word?.text === text
   })
   if (bubble === undefined) throw new Error(`missing bubble for ${text}`)
@@ -287,7 +288,7 @@ describe('submitAnalytics', () => {
 
     expect(result).toEqual({ outcome: 'ok', cursor: null })
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0]
+    const [url, init] = must(fetchMock.mock.calls[0])
     expect(url).toBe('https://example.test/20x20-stats')
     expect(init.method).toBe('POST')
     expect(init.headers['Content-Type']).toBe('application/json')
@@ -574,7 +575,7 @@ describe('createAnalytics', () => {
     analytics.recordMerge(2, 2)
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const body = JSON.parse(must(fetchMock.mock.calls[0])[1].body)
     const groups = (body.merges as unknown[][])
       .map((group) => JSON.stringify(group))
       .sort()
@@ -731,7 +732,7 @@ describe('recordMistake', () => {
     analytics.recordMerge(1, 1)
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const body = JSON.parse(must(fetchMock.mock.calls[0])[1].body)
     expect(body.recentMistakes).toHaveLength(1)
     expect(analytics.stats().recentMistakes).toEqual([])
   })
@@ -790,8 +791,8 @@ describe('recordCategoryName', () => {
     merge(state, a.id, b.id)
     merge(state, c.id, d.id)
     const groups = state.bubbles.filter((bubble) => bubble.wordIds.length === 2)
-    groups[0].label = 'First'
-    groups[1].label = 'Second'
+    must(groups[0]).label = 'First'
+    must(groups[1]).label = 'Second'
 
     const analytics = createAnalytics({
       state,
@@ -834,7 +835,7 @@ describe('recordCategoryName', () => {
     merge(state, a.id, b.id)
     merge(state, c.id, d.id)
     const groups = state.bubbles.filter((bubble) => bubble.wordIds.length === 2)
-    groups[0].label = 'First'
+    must(groups[0]).label = 'First'
 
     const fetchMock = vi.fn().mockResolvedValue(new Response(null))
     const analytics = createAnalytics({
@@ -851,7 +852,7 @@ describe('recordCategoryName', () => {
     analytics.recordMerge(2, 2)
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const body = JSON.parse(must(fetchMock.mock.calls[0])[1].body)
     expect(body.categoryNames).toEqual({ category: 'First' })
     expect(analytics.stats().changedCategoryIds).toEqual([])
   })
@@ -884,7 +885,7 @@ describe('merge compression', () => {
 
   function mergeTheTwoGroups(state: GameState): void {
     const groups = state.bubbles.filter((bubble) => bubble.wordIds.length === 2)
-    merge(state, groups[0].id, groups[1].id)
+    merge(state, must(groups[0]).id, must(groups[1]).id)
   }
 
   function recorder(state: GameState, fetchMock: ReturnType<typeof vi.fn>) {
@@ -910,8 +911,8 @@ describe('merge compression', () => {
     analytics.recordMerge(2, 2)
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
 
-    const first = JSON.parse(fetchMock.mock.calls[0][1].body)
-    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+    const first = JSON.parse(must(fetchMock.mock.calls[0])[1].body)
+    const second = JSON.parse(must(fetchMock.mock.calls[1])[1].body)
 
     // The first ping has no base, so it is sent in full and names no base.
     expect(hasReference(first.merges)).toBe(false)
@@ -940,7 +941,7 @@ describe('merge compression', () => {
     analytics.recordMerge(2, 2)
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
 
-    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+    const second = JSON.parse(must(fetchMock.mock.calls[1])[1].body)
     expect(hasReference(second.merges)).toBe(false)
     expect(second.mergeBaseCursor).toBeUndefined()
     expect(second.merges).toEqual(currentMerges(state))
@@ -958,7 +959,7 @@ describe('merge compression', () => {
     analytics.recordMerge(2, 2)
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
 
-    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+    const second = JSON.parse(must(fetchMock.mock.calls[1])[1].body)
     expect(hasReference(second.merges)).toBe(false)
     expect(second.mergeBaseCursor).toBeUndefined()
   })
@@ -984,8 +985,8 @@ describe('merge compression', () => {
     analytics.recordMerge(2, 2)
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
 
-    const first = JSON.parse(fetchMock.mock.calls[0][1].body)
-    const second = JSON.parse(fetchMock.mock.calls[1][1].body)
+    const first = JSON.parse(must(fetchMock.mock.calls[0])[1].body)
+    const second = JSON.parse(must(fetchMock.mock.calls[1])[1].body)
 
     expect(hasReference(second.merges)).toBe(true)
     // Decompressing through the real path must restore the exact board.
@@ -998,6 +999,6 @@ describe('merge compression', () => {
         merges: second.merges,
       },
     ]
-    expect(decompressPings(pings)[1].merges).toEqual(currentMerges(state))
+    expect(must(decompressPings(pings)[1]).merges).toEqual(currentMerges(state))
   })
 })

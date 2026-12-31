@@ -12,6 +12,7 @@ function makeBubbles(count: number, radius = 22): Bubble[] {
     radius,
     label: null,
     hue: null,
+    hueManual: false,
     revealed: false,
   }))
 }

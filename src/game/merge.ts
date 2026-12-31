@@ -89,8 +89,8 @@ export function tryMerge(
   //  2. Otherwise (both hand-picked or both automatic) the larger group's
   //     colour is kept, so a small group merging into a big one does not
   //     repaint it. Equal groups keep the absorbed group's colour.
-  const aManual = a.hueManual === true
-  const bManual = b.hueManual === true
+  const aManual = a.hueManual
+  const bManual = b.hueManual
   const keepAbsorbedHue =
     aManual === bManual ? bWords >= aWords : bManual
   if (b.hue !== null && keepAbsorbedHue) {

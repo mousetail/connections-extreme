@@ -4,6 +4,7 @@ import { analyze, collectLeaves, independentMergePairs, normalizeWord } from '..
 import { fetchAllPings } from '../scripts/analytics/fetch.ts'
 import { renderDashboard } from '../scripts/analytics/render.ts'
 import type { Ping } from '../scripts/analytics/types.ts'
+import { must } from './support.ts'
 
 function ping(overrides: Partial<Ping> & { playerId: string }): Ping {
   return {
@@ -506,7 +507,7 @@ describe('analyze (completion tolerance)', () => {
       categories: big,
       generatedAt: '2026-02-01T00:00:00Z',
     })
-    const category = analysis.categories[0]
+    const category = must(analysis.categories[0])
     expect(category.totalItems).toBe(7)
     expect(category.completions).toBe(1)
     expect(category.almostCompletions).toBe(1)
@@ -518,7 +519,7 @@ describe('analyze (completion tolerance)', () => {
       categories: big,
       generatedAt: '2026-02-01T00:00:00Z',
     })
-    const category = analysis.categories[0]
+    const category = must(analysis.categories[0])
     expect(category.completions).toBe(0)
     expect(category.almostCompletions).toBe(1)
   })
@@ -529,7 +530,7 @@ describe('analyze (completion tolerance)', () => {
       categories: big,
       generatedAt: '2026-02-01T00:00:00Z',
     })
-    const category = analysis.categories[0]
+    const category = must(analysis.categories[0])
     expect(category.completions).toBe(0)
     expect(category.almostCompletions).toBe(0)
   })
@@ -585,9 +586,9 @@ describe('fetchAllPings', () => {
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
     expect(pings).toHaveLength(1)
-    expect(pings[0].playerId).toBe('ok')
-    expect(pings[0].mistakes).toBe(0)
-    expect(pings[0].merges).toEqual([['a', 'b'], ['c']])
+    expect(must(pings[0]).playerId).toBe('ok')
+    expect(must(pings[0]).mistakes).toBe(0)
+    expect(must(pings[0]).merges).toEqual([['a', 'b'], ['c']])
   })
 
   it('marks pings that report the recentMistakes field', async () => {
@@ -613,7 +614,7 @@ describe('fetchAllPings', () => {
       })) as typeof fetch
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
-    expect(pings[0].gitCommit).toBe('abc123')
+    expect(must(pings[0]).gitCommit).toBe('abc123')
   })
 
   it('decompresses merges against the ping named by mergeBaseCursor', async () => {
@@ -627,8 +628,8 @@ describe('fetchAllPings', () => {
       })) as typeof fetch
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
-    expect(pings[0].merges).toEqual([['Alpha'], ['Beta']])
-    expect(pings[1].merges).toEqual([['Alpha', 'Beta']])
+    expect(must(pings[0]).merges).toEqual([['Alpha'], ['Beta']])
+    expect(must(pings[1]).merges).toEqual([['Alpha', 'Beta']])
   })
 
   it('resolves the base by cursor, not by player id, when tabs share an id', async () => {
@@ -652,7 +653,7 @@ describe('fetchAllPings', () => {
       })) as typeof fetch
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
-    expect(pings[2].merges).toEqual([['Alpha', 'Gamma']])
+    expect(must(pings[2]).merges).toEqual([['Alpha', 'Gamma']])
   })
 
   it('preserves the ping cursor and mergeBaseCursor', async () => {
@@ -666,8 +667,8 @@ describe('fetchAllPings', () => {
       })) as typeof fetch
 
     const pings = await fetchAllPings({ token: 't', fetchImpl })
-    expect(pings[1].cursor).toBe('42')
-    expect(pings[1].mergeBaseCursor).toBe('7')
+    expect(must(pings[1]).cursor).toBe('42')
+    expect(must(pings[1]).mergeBaseCursor).toBe('7')
   })
 
   it('throws a descriptive error on a failed request', async () => {

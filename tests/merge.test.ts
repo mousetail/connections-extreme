@@ -3,6 +3,7 @@ import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
 import { createGame } from '../src/game/createGame.ts'
 import { tryMerge } from '../src/game/merge.ts'
 import type { Bubble, GameState } from '../src/game/types.ts'
+import { must, pair, quad, triple } from './support.ts'
 
 function makeState(): GameState {
   return createGame({
@@ -22,7 +23,7 @@ function bubblesOf(state: GameState, categoryId: string): Bubble[] {
 describe('tryMerge', () => {
   it('merges same-category bubbles, preserving area and combining words', () => {
     const state = makeState()
-    const [a1, a2] = bubblesOf(state, 'a')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
 
     a1.position = { x: 0, y: 0 }
     a2.position = { x: 10, y: 0 }
@@ -46,7 +47,7 @@ describe('tryMerge', () => {
 
   it('uses an area-weighted centroid when the bubbles differ in size', () => {
     const state = makeState()
-    const [a1, a2, a3] = bubblesOf(state, 'a')
+    const [a1, a2, a3] = triple(bubblesOf(state, 'a'))
 
     tryMerge(state, a1.id, a2.id)
 
@@ -62,7 +63,7 @@ describe('tryMerge', () => {
 
   it('grows the radius by sqrt(word count) across a merge chain', () => {
     const state = makeState()
-    const [a1, a2, a3] = bubblesOf(state, 'a')
+    const [a1, a2, a3] = triple(bubblesOf(state, 'a'))
 
     tryMerge(state, a1.id, a2.id)
     expect(a1.radius).toBeCloseTo(BASE_BUBBLE_RADIUS * Math.sqrt(2))
@@ -74,9 +75,9 @@ describe('tryMerge', () => {
 
   it('appends a single word to the larger group', () => {
     const state = makeState()
-    const [first, second, third] = bubblesOf(state, 'a')
+    const [first, second, third] = triple(bubblesOf(state, 'a'))
     const text = (bubble: Bubble): string =>
-      state.words.get(bubble.wordIds[0])?.text ?? ''
+      state.words.get(must(bubble.wordIds[0]))?.text ?? ''
 
     tryMerge(state, second.id, third.id)
     tryMerge(state, first.id, second.id)
@@ -98,9 +99,9 @@ describe('tryMerge', () => {
       seed: 1,
       now: 0,
     })
-    const [a1, a2, a3, a4] = bubblesOf(state, 'a')
+    const [a1, a2, a3, a4] = quad(bubblesOf(state, 'a'))
     const text = (bubble: Bubble): string =>
-      state.words.get(bubble.wordIds[0])?.text ?? ''
+      state.words.get(must(bubble.wordIds[0]))?.text ?? ''
 
     tryMerge(state, a1.id, a2.id)
     tryMerge(state, a3.id, a4.id)
@@ -115,8 +116,8 @@ describe('tryMerge', () => {
 
   it('rejects different-category bubbles and counts a mistake', () => {
     const state = makeState()
-    const [a1] = bubblesOf(state, 'a')
-    const [b1] = bubblesOf(state, 'b')
+    const a1 = must(bubblesOf(state, 'a')[0])
+    const b1 = must(bubblesOf(state, 'b')[0])
 
     const result = tryMerge(state, a1.id, b1.id)
 
@@ -133,8 +134,8 @@ describe('tryMerge', () => {
 
   it('counts one mistake per rejected attempt', () => {
     const state = makeState()
-    const [a1] = bubblesOf(state, 'a')
-    const [b1] = bubblesOf(state, 'b')
+    const a1 = must(bubblesOf(state, 'a')[0])
+    const b1 = must(bubblesOf(state, 'b')[0])
 
     tryMerge(state, a1.id, b1.id)
     tryMerge(state, a1.id, b1.id)
@@ -151,8 +152,8 @@ describe('tryMerge', () => {
       seed: 1,
       now: 0,
     })
-    const [a1, a2] = bubblesOf(state, 'a')
-    const [b1] = bubblesOf(state, 'b')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
+    const b1 = must(bubblesOf(state, 'b')[0])
 
     tryMerge(state, a1.id, a2.id)
     expect(a1.wordIds).toHaveLength(2)
@@ -174,8 +175,8 @@ describe('tryMerge', () => {
       seed: 1,
       now: 0,
     })
-    const [a1, a2] = bubblesOf(state, 'a')
-    const [b1] = bubblesOf(state, 'b')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
+    const b1 = must(bubblesOf(state, 'b')[0])
 
     tryMerge(state, a1.id, a2.id)
 
@@ -188,7 +189,7 @@ describe('tryMerge', () => {
 
   it('ignores a bubble merged with itself', () => {
     const state = makeState()
-    const [a1] = bubblesOf(state, 'a')
+    const a1 = must(bubblesOf(state, 'a')[0])
 
     expect(tryMerge(state, a1.id, a1.id)).toEqual({
       kind: 'ignored',
@@ -199,7 +200,7 @@ describe('tryMerge', () => {
 
   it('ignores unknown bubble ids', () => {
     const state = makeState()
-    const [a1] = bubblesOf(state, 'a')
+    const a1 = must(bubblesOf(state, 'a')[0])
 
     expect(tryMerge(state, a1.id, 'missing')).toEqual({
       kind: 'ignored',
@@ -210,7 +211,7 @@ describe('tryMerge', () => {
 
   it('cannot merge an already-absorbed bubble', () => {
     const state = makeState()
-    const [a1, a2, a3] = bubblesOf(state, 'a')
+    const [a1, a2, a3] = triple(bubblesOf(state, 'a'))
 
     tryMerge(state, a1.id, a2.id)
 
@@ -222,7 +223,7 @@ describe('tryMerge', () => {
 
   it('inherits label, hue, and reveal state when the survivor has none', () => {
     const state = makeState()
-    const [a1, a2] = bubblesOf(state, 'a')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
 
     a2.label = 'Mine'
     a2.hue = 120
@@ -237,7 +238,7 @@ describe('tryMerge', () => {
 
   it('keeps the survivor label when both bubbles have one', () => {
     const state = makeState()
-    const [a1, a2] = bubblesOf(state, 'a')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
 
     a1.label = 'Keep'
     a2.label = 'Other'
@@ -249,7 +250,7 @@ describe('tryMerge', () => {
 
   it('prefers a hand-picked hue over an automatic one', () => {
     const state = makeState()
-    const [a1, a2] = bubblesOf(state, 'a')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
 
     a1.hue = 10
     a2.hue = 200
@@ -263,7 +264,7 @@ describe('tryMerge', () => {
 
   it('keeps the survivor hand-picked hue over an automatic one', () => {
     const state = makeState()
-    const [a1, a2] = bubblesOf(state, 'a')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
 
     a1.hue = 10
     a1.hueManual = true
@@ -277,7 +278,7 @@ describe('tryMerge', () => {
 
   it('keeps the absorbed hue when both sides are automatic', () => {
     const state = makeState()
-    const [a1, a2] = bubblesOf(state, 'a')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
 
     a1.hue = 10
     a2.hue = 200
@@ -290,7 +291,7 @@ describe('tryMerge', () => {
 
   it('keeps the absorbed hue when both sides are hand-picked', () => {
     const state = makeState()
-    const [a1, a2] = bubblesOf(state, 'a')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
 
     a1.hue = 10
     a1.hueManual = true
@@ -305,7 +306,7 @@ describe('tryMerge', () => {
 
   it('keeps the larger survivor hue when both sides are automatic', () => {
     const state = makeState()
-    const [a1, a2, a3] = bubblesOf(state, 'a')
+    const [a1, a2, a3] = triple(bubblesOf(state, 'a'))
 
     // Grow a1 to two words so it is the larger group.
     tryMerge(state, a1.id, a2.id, () => 0.5)
@@ -322,7 +323,7 @@ describe('tryMerge', () => {
 
   it('keeps the larger absorbed hue when both sides are automatic', () => {
     const state = makeState()
-    const [a1, a2, a3] = bubblesOf(state, 'a')
+    const [a1, a2, a3] = triple(bubblesOf(state, 'a'))
 
     // Grow a2 to two words so the absorbed group is the larger one.
     tryMerge(state, a2.id, a3.id, () => 0.5)
@@ -339,7 +340,7 @@ describe('tryMerge', () => {
 
   it('prefers a hand-picked hue even when the automatic group is larger', () => {
     const state = makeState()
-    const [a1, a2, a3] = bubblesOf(state, 'a')
+    const [a1, a2, a3] = triple(bubblesOf(state, 'a'))
 
     // a1 is the larger group, but its hue was assigned automatically.
     tryMerge(state, a1.id, a2.id, () => 0.5)
@@ -356,7 +357,7 @@ describe('tryMerge', () => {
 
   it('assigns a random hue when a merge creates an uncoloured group', () => {
     const state = makeState()
-    const [a1, a2] = bubblesOf(state, 'a')
+    const [a1, a2] = pair(bubblesOf(state, 'a'))
 
     tryMerge(state, a1.id, a2.id, () => 0.5)
 
@@ -365,7 +366,7 @@ describe('tryMerge', () => {
 
   it('keeps an existing hue across further merges', () => {
     const state = makeState()
-    const [a1, a2, a3] = bubblesOf(state, 'a')
+    const [a1, a2, a3] = triple(bubblesOf(state, 'a'))
 
     tryMerge(state, a1.id, a2.id, () => 0.25)
     expect(a1.hue).toBe(90)

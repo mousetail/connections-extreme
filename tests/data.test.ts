@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { loadCategories } from '../src/data/load.ts'
 import { parseCategories, type CategoriesFile } from '../src/data/schema.ts'
 import { normalizeItem, validateCategories } from '../src/data/validate.ts'
+import { must } from './support.ts'
 
 const realConfig = parseCategories(
   readFileSync(new URL('../src/data/categories.yaml', import.meta.url), 'utf8'),
@@ -20,6 +21,14 @@ function makeFile(
   categories: CategoriesFile['categories'],
 ): CategoriesFile {
   return { categories }
+}
+
+function categoryAt(file: CategoriesFile, index: number) {
+  return must(file.categories[index])
+}
+
+function itemAt(items: string[], index: number): string {
+  return must(items[index])
 }
 
 function validFile(): CategoriesFile {
@@ -76,7 +85,7 @@ describe('validateCategories', () => {
 
   it('rejects fewer than the minimum number of enabled categories', () => {
     const file = validFile()
-    file.categories[0].enabled = false
+    categoryAt(file, 0).enabled = false
 
     expect(codes(file)).toContain('enabled-count')
   })
@@ -95,50 +104,50 @@ describe('validateCategories', () => {
 
   it('rejects an enabled category with the wrong item count', () => {
     const file = validFile()
-    file.categories[0].items.pop()
+    categoryAt(file, 0).items.pop()
 
     expect(codes(file)).toContain('item-count')
   })
 
   it('rejects duplicate items within a category', () => {
     const file = validFile()
-    file.categories[0].items[1] = file.categories[0].items[0]
+    categoryAt(file, 0).items[1] = itemAt(categoryAt(file, 0).items, 0)
 
     expect(codes(file)).toContain('item-duplicate')
   })
 
   it('rejects overlapping items across enabled categories', () => {
     const file = validFile()
-    file.categories[1].items[0] = file.categories[0].items[0]
+    categoryAt(file, 1).items[0] = itemAt(categoryAt(file, 0).items, 0)
 
     expect(codes(file)).toContain('item-overlap')
   })
 
   it('normalizes case and whitespace when checking overlap', () => {
     const file = validFile()
-    file.categories[1].items[0] =
-      `  ${file.categories[0].items[0].toUpperCase()}  `
+    categoryAt(file, 1).items[0] =
+      `  ${itemAt(categoryAt(file, 0).items, 0).toUpperCase()}  `
 
     expect(codes(file)).toContain('item-overlap')
   })
 
   it('rejects empty items', () => {
     const file = validFile()
-    file.categories[0].items[0] = '   '
+    categoryAt(file, 0).items[0] = '   '
 
     expect(codes(file)).toContain('item-invalid')
   })
 
   it('rejects duplicate category ids', () => {
     const file = validFile()
-    file.categories[1].id = file.categories[0].id
+    categoryAt(file, 1).id = categoryAt(file, 0).id
 
     expect(codes(file)).toContain('category-id-duplicate')
   })
 
   it('rejects duplicate category names', () => {
     const file = validFile()
-    file.categories[1].name = file.categories[0].name
+    categoryAt(file, 1).name = categoryAt(file, 0).name
 
     expect(codes(file)).toContain('category-name-duplicate')
   })
@@ -151,7 +160,7 @@ describe('validateCategories', () => {
   })
 
   it('reports a missing categories array', () => {
-    const result = validateCategories({} as CategoriesFile)
+    const result = validateCategories({})
 
     expect(result.ok).toBe(false)
     expect(result.issues.map((issue) => issue.code)).toContain(

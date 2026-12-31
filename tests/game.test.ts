@@ -10,6 +10,7 @@ import { createGame } from '../src/game/createGame.ts'
 import { tryMerge } from '../src/game/merge.ts'
 import { categoryProgress, completedCategoryIds, getProgress } from '../src/game/progress.ts'
 import { checkWin } from '../src/game/win.ts'
+import { pair } from './support.ts'
 
 function makeCategories(
   categoryCount: number,
@@ -128,7 +129,7 @@ describe('getProgress', () => {
 
   it('counts a merged category as complete', () => {
     const state = createGame({ categories: makeCategories(2, 2), seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     tryMerge(state, first.id, second.id)
 
@@ -159,7 +160,7 @@ describe('completedCategoryIds', () => {
 
   it('includes a category once its words are merged into one bubble', () => {
     const state = createGame({ categories: makeCategories(2, 2), seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     tryMerge(state, first.id, second.id)
 
@@ -170,7 +171,7 @@ describe('completedCategoryIds', () => {
 describe('recordCategoryCompletions', () => {
   it('records the merge count when a category first becomes complete', () => {
     const state = createGame({ categories: makeCategories(2, 2), seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     tryMerge(state, first.id, second.id)
     state.mistakes = 3
@@ -186,7 +187,7 @@ describe('recordCategoryCompletions', () => {
 
   it('counts successful merges and mistakes in the merge total', () => {
     const state = createGame({ categories: makeCategories(1, 3), seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     tryMerge(state, first.id, second.id)
     state.mistakes = 2
@@ -201,7 +202,7 @@ describe('checkWin', () => {
     const state = createGame({ categories: makeCategories(2, 2), seed: 1 })
 
     for (const category of state.enabledCategories) {
-      const [first, second] = bubblesOf(state, category.id)
+      const [first, second] = pair(bubblesOf(state, category.id))
       expect(tryMerge(state, first.id, second.id).kind).toBe('merged')
     }
 
@@ -213,7 +214,7 @@ describe('checkWin', () => {
 
   it('does not win while a category is incomplete', () => {
     const state = createGame({ categories: makeCategories(2, 2), seed: 1 })
-    const [first, second] = bubblesOf(state, 'category-0')
+    const [first, second] = pair(bubblesOf(state, 'category-0'))
 
     tryMerge(state, first.id, second.id)
 

@@ -342,19 +342,21 @@ export class PointerController {
 
   private beginPinch(): void {
     const entries = [...this.pointers.entries()]
-    if (entries.length < 2) return
+    const first = entries[0]
+    const second = entries[1]
+    if (first === undefined || second === undefined) return
 
-    const [firstId, first] = entries[0]
-    const [secondId, second] = entries[1]
+    const [firstId, firstPoint] = first
+    const [secondId, secondPoint] = second
 
     this.pinchIds = [firstId, secondId]
     this.pinchStartDistance = Math.max(
       MIN_PINCH_DISTANCE,
-      distance(first, second),
+      distance(firstPoint, secondPoint),
     )
     this.pinchStartZoom = this.camera.zoom
     this.pinchAnchorWorld = this.camera.screenToWorld(
-      midpoint(first, second),
+      midpoint(firstPoint, secondPoint),
     )
     this.mode = 'pinch'
     this.pointerId = null
@@ -400,11 +402,13 @@ export class PointerController {
     }
 
     if (this.pointers.size === 1) {
-      const [remainingId, remaining] = [...this.pointers.entries()][0]
+      const remaining = [...this.pointers.entries()][0]
+      if (remaining === undefined) return
+      const [remainingId, remainingPoint] = remaining
       this.mode = 'pan'
       this.pointerId = remainingId
-      this.startScreen = remaining
-      this.lastScreen = remaining
+      this.startScreen = remainingPoint
+      this.lastScreen = remainingPoint
       this.canvas.classList.add('panning')
       return
     }

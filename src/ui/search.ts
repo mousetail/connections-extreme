@@ -168,7 +168,8 @@ export function createSearch(options: SearchOptions): Search {
     }
 
     if (results.length === 1) {
-      lastMatch = { result: results[0], query }
+      const only = results[0]
+      if (only !== undefined) lastMatch = { result: only, query }
     } else if (results.length > 1 || !hasQuery) {
       lastMatch = null
     }
@@ -254,7 +255,9 @@ export function createSearch(options: SearchOptions): Search {
 
     for (let offset = 0; offset < count; offset += 1) {
       const index = (commitIndex + offset) % count
-      const bubble = matches[index].bubble
+      const match = matches[index]
+      if (match === undefined) continue
+      const bubble = match.bubble
 
       if (!isBubbleVisible(bubble)) {
         camera.focusOn(bubble.position)
@@ -526,6 +529,15 @@ function isButtonTarget(target: EventTarget | null): boolean {
   )
 }
 
+/**
+ * Whether a modal dialog is currently open.
+ *
+ * A hidden modal (such as the win screen after "View board") stays in the DOM,
+ * so presence alone is not enough: the element must also be visible.
+ */
 function hasOpenModal(): boolean {
-  return document.querySelector('[aria-modal="true"]') !== null
+  for (const modal of document.querySelectorAll('[aria-modal="true"]')) {
+    if (modal.closest('[hidden]') === null) return true
+  }
+  return false
 }

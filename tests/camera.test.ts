@@ -20,6 +20,7 @@ function makeBubble(x: number, y: number, radius = 20): Bubble {
     radius,
     label: null,
     hue: null,
+    hueManual: false,
     revealed: false,
   }
 }

@@ -1,5 +1,6 @@
 import type { CategoryConfig } from '../data/schema.ts'
 import { normalizeItem } from '../data/validate.ts'
+import { isRecord } from '../util/guards.ts'
 import {
   BASE_BUBBLE_RADIUS,
   INITIAL_SPACING_FACTOR,
@@ -122,7 +123,7 @@ export function saveGame(
       y: bubble.position.y,
       label: bubble.label,
       hue: bubble.hue,
-      hueManual: bubble.hueManual === true,
+      hueManual: bubble.hueManual,
       revealed: bubble.revealed,
       structure: bubble.structure,
     })),
@@ -323,11 +324,12 @@ function restoreBubble(
     resolved.push(word)
   }
 
-  if (resolved.length === 0) return { kind: 'drop' }
+  const firstWord = resolved[0]
+  if (firstWord === undefined) return { kind: 'drop' }
 
   // A bubble must not mix categories. Keep the first word's category and let
   // any stray words reappear as new single bubbles.
-  const categoryId = resolved[0].categoryId
+  const categoryId = firstWord.categoryId
   const wordIds: string[] = []
 
   for (const word of resolved) {
@@ -493,6 +495,7 @@ function addMissingWords(
       radius: radiusForWordCount(1),
       label: null,
       hue: null,
+      hueManual: false,
       revealed: false,
       structure: word.text,
     })
@@ -570,10 +573,6 @@ function placeNewBubbles(
 
 function defaultStorage(): SaveStorage {
   return typeof localStorage === 'undefined' ? noopStorage : localStorage
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isFiniteNumber(value: unknown): value is number {

@@ -1,3 +1,4 @@
+import { isRecord } from '../util/guards.ts'
 import type { AnalyticsStats, MistakePair } from './types.ts'
 
 /** `localStorage` key for the per-game analytics counters. */
@@ -124,10 +125,6 @@ function defaultStorage(): AnalyticsStorage | null {
   } catch {
     return null
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function nonNegativeInteger(value: unknown): number {

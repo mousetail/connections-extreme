@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { WORDS_PER_CATEGORY } from '../src/game/constants.ts'
 import type { Bubble } from '../src/game/types.ts'
 import { borderColor, bubbleBorderColor } from '../src/render/colors.ts'
+import { must } from './support.ts'
 
 function makeBubble(hue: number | null, wordCount: number): Bubble {
   return {
@@ -12,6 +13,7 @@ function makeBubble(hue: number | null, wordCount: number): Bubble {
     radius: 22,
     label: null,
     hue,
+    hueManual: false,
     revealed: false,
   }
 }
@@ -19,7 +21,7 @@ function makeBubble(hue: number | null, wordCount: number): Bubble {
 function saturationOf(color: string): number {
   const match = /hsl\(\d+, ([\d.]+)%/.exec(color)
   if (match === null) throw new Error(`unexpected colour: ${color}`)
-  return Number.parseFloat(match[1])
+  return Number.parseFloat(must(match[1]))
 }
 
 describe('borderColor', () => {

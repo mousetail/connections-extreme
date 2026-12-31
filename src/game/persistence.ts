@@ -65,6 +65,8 @@ interface SavedBubble {
   y: number
   label: string | null
   hue: number | null
+  /** Whether `hue` was picked by the player. Optional; missing means false. */
+  hueManual?: boolean
   revealed: boolean
   structure?: MergeNode
 }
@@ -120,6 +122,7 @@ export function saveGame(
       y: bubble.position.y,
       label: bubble.label,
       hue: bubble.hue,
+      hueManual: bubble.hueManual === true,
       revealed: bubble.revealed,
       structure: bubble.structure,
     })),
@@ -351,6 +354,7 @@ function restoreBubble(
       radius: radiusForWordCount(wordIds.length),
       label: isGroup ? raw.label : null,
       hue: isGroup ? raw.hue : null,
+      hueManual: isGroup && raw.hueManual === true,
       revealed: raw.revealed,
       structure,
     },

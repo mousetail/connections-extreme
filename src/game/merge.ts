@@ -65,6 +65,10 @@ export function tryMerge(
   const totalArea = areaA + areaB
   const safeTotal = totalArea > 0 ? totalArea : 1
 
+  // Group sizes before the merge, used to decide whose colour survives.
+  const aWords = a.wordIds.length
+  const bWords = b.wordIds.length
+
   // Capture the merge tree before the word lists change.
   const structure = mergeStructures(
     structureForBubble(state, a),
@@ -78,12 +82,28 @@ export function tryMerge(
 
   // Keep player-facing metadata when the survivor has none of its own.
   if (a.label === null && b.label !== null) a.label = b.label
-  if (a.hue === null && b.hue !== null) a.hue = b.hue
   a.revealed = a.revealed || b.revealed
+
+  // Colour preference when two groups merge:
+  //  1. A hue the player picked by hand beats one assigned automatically.
+  //  2. Otherwise (both hand-picked or both automatic) the larger group's
+  //     colour is kept, so a small group merging into a big one does not
+  //     repaint it. Equal groups keep the absorbed group's colour.
+  const aManual = a.hueManual === true
+  const bManual = b.hueManual === true
+  const keepAbsorbedHue =
+    aManual === bManual ? bWords >= aWords : bManual
+  if (b.hue !== null && keepAbsorbedHue) {
+    a.hue = b.hue
+    a.hueManual = bManual
+  }
 
   // A newly formed group gets a random colour; later merges keep it so the
   // player can use colour to track a group.
-  if (a.hue === null) a.hue = Math.floor(random() * 360)
+  if (a.hue === null) {
+    a.hue = Math.floor(random() * 360)
+    a.hueManual = false
+  }
 
   state.bubbles.splice(state.bubbles.indexOf(b), 1)
 

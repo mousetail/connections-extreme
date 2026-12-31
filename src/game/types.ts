@@ -48,6 +48,12 @@ export interface Bubble {
   label: string | null
   /** Player-chosen hue in degrees, or `null` for the default grey. */
   hue: number | null
+  /**
+   * Whether `hue` was chosen by the player rather than assigned automatically
+   * when the group first formed. Optional so older saves and test fixtures stay
+   * valid; treat a missing value as `false`.
+   */
+  hueManual?: boolean
   /** Whether the category name has been revealed. */
   revealed: boolean
   /**

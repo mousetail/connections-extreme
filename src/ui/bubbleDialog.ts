@@ -9,6 +9,8 @@ export interface BubbleDialogResult {
   label: string | null
   /** Chosen hue, or `null` when the bubble keeps its colour unchanged. */
   hue: number | null
+  /** Whether `hue` was picked by the player rather than left automatic. */
+  hueManual: boolean
   reveal: boolean
 }
 
@@ -84,7 +86,9 @@ export function createBubbleDialog(
 
   labelInput.value = bubble.label ?? ''
   const originalHue = bubble.hue
+  const originalHueManual = bubble.hueManual === true
   let hue = bubble.hue ?? defaultHue(bubble)
+  let hueManual = originalHueManual
   let selected = closestSwatch(hue)
 
   // A completed category cannot be recoloured, so its colour picker is hidden
@@ -97,6 +101,7 @@ export function createBubbleDialog(
     return {
       label: label === '' ? null : label,
       hue: isFull ? originalHue : hue,
+      hueManual: isFull ? originalHueManual : hueManual,
       reveal,
     }
   }
@@ -125,6 +130,7 @@ export function createBubbleDialog(
     button.addEventListener('click', () => {
       const changed = SWATCH_HUES[index] !== hue
       hue = SWATCH_HUES[index]
+      hueManual = true
       selected = index
       updateSwatches()
       emit()

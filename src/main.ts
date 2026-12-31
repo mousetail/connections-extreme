@@ -200,6 +200,7 @@ const bootstrap = (): void => {
         const previousLabel = bubble.label
         bubble.label = result.label
         bubble.hue = result.hue
+        bubble.hueManual = result.hueManual
         if (result.reveal) bubble.revealed = true
         if (result.label !== previousLabel) {
           analytics.recordCategoryName(bubble.categoryId)

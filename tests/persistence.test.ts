@@ -78,6 +78,7 @@ describe('saveGame / loadGame', () => {
 
     merged.bubble.label = 'My group'
     merged.bubble.hue = 210
+    merged.bubble.hueManual = true
     merged.bubble.revealed = true
     state.mistakes = 4
     state.status = 'won'
@@ -106,6 +107,7 @@ describe('saveGame / loadGame', () => {
     expect(restoredMerged?.wordIds).toEqual(merged.bubble.wordIds)
     expect(restoredMerged?.label).toBe('My group')
     expect(restoredMerged?.hue).toBe(210)
+    expect(restoredMerged?.hueManual).toBe(true)
     expect(restoredMerged?.revealed).toBe(true)
     expect(restoredMerged?.position).toEqual(merged.bubble.position)
     expect(restoredMerged?.radius).toBeCloseTo(BASE_BUBBLE_RADIUS * Math.sqrt(2))
@@ -456,6 +458,31 @@ describe('saveGame / loadGame', () => {
     expect(restored).not.toBeNull()
     expect(restored?.bubbles[0].label).toBeNull()
     expect(restored?.bubbles[0].hue).toBeNull()
+  })
+
+  it('treats a missing hueManual flag as automatic', () => {
+    const categories = makeCategories(1, 2)
+    const state = createGame({ categories, seed: 1 })
+    const [first, second] = bubblesOf(state, 'category-0')
+    tryMerge(state, first.id, second.id)
+
+    const storage = new MemoryStorage()
+    saveGame(state, storage)
+
+    const saved = readSaved(storage)
+    const bubbles = saved.bubbles as Array<Record<string, unknown>>
+    const group = bubbles.find((bubble) => bubble.id === first.id)
+    if (group === undefined) throw new Error('missing group')
+    group.hue = 120
+    delete group.hueManual
+    storage.setItem(SAVE_KEY, JSON.stringify(saved))
+
+    const restored = loadGame(categories, storage)
+    const restoredGroup = restored?.bubbles.find(
+      (bubble) => bubble.id === first.id,
+    )
+    expect(restoredGroup?.hue).toBe(120)
+    expect(restoredGroup?.hueManual).toBe(false)
   })
 
   it('loads a version 1 save that stores word ids', () => {

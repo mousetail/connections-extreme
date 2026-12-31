@@ -235,19 +235,123 @@ describe('tryMerge', () => {
     expect(a1.revealed).toBe(true)
   })
 
-  it('keeps the survivor metadata when both bubbles have it', () => {
+  it('keeps the survivor label when both bubbles have one', () => {
     const state = makeState()
     const [a1, a2] = bubblesOf(state, 'a')
 
     a1.label = 'Keep'
-    a1.hue = 10
     a2.label = 'Other'
-    a2.hue = 200
 
     tryMerge(state, a1.id, a2.id)
 
     expect(a1.label).toBe('Keep')
+  })
+
+  it('prefers a hand-picked hue over an automatic one', () => {
+    const state = makeState()
+    const [a1, a2] = bubblesOf(state, 'a')
+
+    a1.hue = 10
+    a2.hue = 200
+    a2.hueManual = true
+
+    tryMerge(state, a1.id, a2.id)
+
+    expect(a1.hue).toBe(200)
+    expect(a1.hueManual).toBe(true)
+  })
+
+  it('keeps the survivor hand-picked hue over an automatic one', () => {
+    const state = makeState()
+    const [a1, a2] = bubblesOf(state, 'a')
+
+    a1.hue = 10
+    a1.hueManual = true
+    a2.hue = 200
+
+    tryMerge(state, a1.id, a2.id)
+
     expect(a1.hue).toBe(10)
+    expect(a1.hueManual).toBe(true)
+  })
+
+  it('keeps the absorbed hue when both sides are automatic', () => {
+    const state = makeState()
+    const [a1, a2] = bubblesOf(state, 'a')
+
+    a1.hue = 10
+    a2.hue = 200
+
+    tryMerge(state, a1.id, a2.id)
+
+    expect(a1.hue).toBe(200)
+    expect(a1.hueManual).toBe(false)
+  })
+
+  it('keeps the absorbed hue when both sides are hand-picked', () => {
+    const state = makeState()
+    const [a1, a2] = bubblesOf(state, 'a')
+
+    a1.hue = 10
+    a1.hueManual = true
+    a2.hue = 200
+    a2.hueManual = true
+
+    tryMerge(state, a1.id, a2.id)
+
+    expect(a1.hue).toBe(200)
+    expect(a1.hueManual).toBe(true)
+  })
+
+  it('keeps the larger survivor hue when both sides are automatic', () => {
+    const state = makeState()
+    const [a1, a2, a3] = bubblesOf(state, 'a')
+
+    // Grow a1 to two words so it is the larger group.
+    tryMerge(state, a1.id, a2.id, () => 0.5)
+    a1.hue = 10
+    a1.hueManual = false
+    a3.hue = 200
+    a3.hueManual = false
+
+    tryMerge(state, a1.id, a3.id)
+
+    expect(a1.hue).toBe(10)
+    expect(a1.hueManual).toBe(false)
+  })
+
+  it('keeps the larger absorbed hue when both sides are automatic', () => {
+    const state = makeState()
+    const [a1, a2, a3] = bubblesOf(state, 'a')
+
+    // Grow a2 to two words so the absorbed group is the larger one.
+    tryMerge(state, a2.id, a3.id, () => 0.5)
+    a1.hue = 10
+    a1.hueManual = false
+    a2.hue = 200
+    a2.hueManual = false
+
+    tryMerge(state, a1.id, a2.id)
+
+    expect(a1.hue).toBe(200)
+    expect(a1.hueManual).toBe(false)
+  })
+
+  it('prefers a hand-picked hue even when the automatic group is larger', () => {
+    const state = makeState()
+    const [a1, a2, a3] = bubblesOf(state, 'a')
+
+    // a1 is the larger group, but its hue was assigned automatically.
+    tryMerge(state, a1.id, a2.id, () => 0.5)
+    a1.hue = 10
+    a1.hueManual = false
+    a3.hue = 200
+    a3.hueManual = true
+
+    tryMerge(state, a1.id, a3.id)
+
+    expect(a1.hue).toBe(200)
+    expect(a1.hueManual).toBe(true)
   })
 
   it('assigns a random hue when a merge creates an uncoloured group', () => {

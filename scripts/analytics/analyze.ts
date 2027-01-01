@@ -1,4 +1,7 @@
 import type { CategoryConfig } from '../../src/data/schema.ts'
+import { normalizeItem } from '../../src/data/validate.ts'
+import { toNumber } from '../../src/analytics/parse.ts'
+import { structureLeaves } from '../../src/game/mergeTree.ts'
 import type { MergeNode } from '../../src/game/types.ts'
 import type {
   Analysis,
@@ -14,7 +17,7 @@ import type {
   WordStat,
 } from './types.ts'
 
-const PAIR_SEPARATOR = '\u0000'
+const KEY_SEPARATOR = '\u0000'
 
 /**
  * Tolerance for counting a full group as a completed category when the config
@@ -27,21 +30,6 @@ const PAIR_SEPARATOR = '\u0000'
  * or replaced. For the 20-item categories this tolerates up to 3 changed words.
  */
 const COMPLETION_TOLERANCE = 0.15
-
-/** Normalize a word for matching between the config and the pings. */
-export function normalizeWord(text: string): string {
-  return text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
-}
-
-/** Flatten a merge structure into its word leaves, in order. */
-export function collectLeaves(node: MergeNode, out: string[] = []): string[] {
-  if (typeof node === 'string') {
-    out.push(node)
-  } else {
-    for (const child of node) collectLeaves(child, out)
-  }
-  return out
-}
 
 /**
  * Every independent merge in a group: a pair of words that merged while neither
@@ -83,7 +71,7 @@ export function independentMergePairs(node: MergeNode): [string, string][] {
 
 function pairKey(a: string, b: string): string {
   const [x, y] = a <= b ? [a, b] : [b, a]
-  return `${x}${PAIR_SEPARATOR}${y}`
+  return `${x}${KEY_SEPARATOR}${y}`
 }
 
 function addPair(
@@ -91,7 +79,7 @@ function addPair(
   a: string,
   b: string,
 ): void {
-  const key = pairKey(normalizeWord(a), normalizeWord(b))
+  const key = pairKey(normalizeItem(a), normalizeItem(b))
   const entry = map.get(key)
   if (entry === undefined) {
     map.set(key, { a, b, players: 1 })
@@ -109,8 +97,13 @@ function addToSet<K, V>(map: Map<K, Set<V>>, key: K, value: V): void {
   }
 }
 
-function toNumber(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+/** The value for `key`, creating and storing it with `create` when absent. */
+function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+  const existing = map.get(key)
+  if (existing !== undefined) return existing
+  const value = create()
+  map.set(key, value)
+  return value
 }
 
 function mean(values: readonly number[]): number {
@@ -189,6 +182,51 @@ interface CategoryAccum {
   mistakeDenominator: number
 }
 
+interface MistakeAccum {
+  a: string
+  b: string
+  players: Set<string>
+  occurrences: number
+}
+
+interface VersionAccum {
+  pings: number
+  players: Set<string>
+  dates: string[]
+}
+
+/**
+ * The mutable accumulators shared by the analysis passes.
+ *
+ * `analyze` builds this once, runs the passes over it, then reads the finished
+ * aggregates out of it. Keeping them in one object avoids threading a dozen
+ * maps through every pass.
+ */
+interface AnalysisState {
+  enabled: readonly CategoryConfig[]
+  wordToCategory: Map<string, string>
+  wordDisplay: Map<string, string>
+  categoryItems: Map<string, string[]>
+  categoryNameToId: Map<string, string>
+  wordAccum: Map<string, WordAccum>
+  categoryAccum: Map<string, CategoryAccum>
+  coOccurrence: Map<string, PairStat>
+  independentMerges: Map<string, PairStat>
+  mistakeAccum: Map<string, MistakeAccum>
+  playerAccum: Map<string, PlayerStat>
+  playerTerms: Map<string, Set<string>>
+  termDisplay: Map<string, string>
+  searchOccurrences: Map<string, number>
+  versionAccum: Map<string, VersionAccum>
+  mistakeReporters: Set<string>
+  playerMistakeCategories: Map<string, Set<string>>
+  playerMistakeWords: Map<string, Set<string>>
+  latestPingByPlayer: Map<string, Ping>
+  totalMerges: number
+  totalMergedWords: number
+  latestGroupTotal: number
+}
+
 export interface AnalyzeOptions {
   pings: readonly Ping[]
   categories: readonly CategoryConfig[]
@@ -211,9 +249,39 @@ export interface AnalyzeOptions {
  * players whose client reports mistakes.
  */
 export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Analysis {
-  const enabled = categories.filter((category) => category.enabled)
-  const totalPings = pings.length
+  const state = createAnalysisState(
+    categories.filter((category) => category.enabled),
+    pings,
+  )
 
+  accumulatePings(state, pings)
+  accumulateBoards(state)
+  accumulatePairs(state)
+
+  const players = buildPlayers(state)
+
+  return {
+    generatedAt,
+    overview: buildOverview(state, pings, players),
+    categories: buildCategoryStats(state),
+    words: buildWordStats(state),
+    pairs: {
+      coOccurrence: sortPairs(state.coOccurrence),
+      independentMerges: sortPairs(state.independentMerges),
+    },
+    searches: buildSearchStats(state),
+    categoryNames: buildCategoryNames(pings, state.enabled),
+    mistakes: buildMistakes(state),
+    versions: buildVersions(state),
+    players,
+  }
+}
+
+/** Build the word/category index and the empty accumulators. */
+function createAnalysisState(
+  enabled: readonly CategoryConfig[],
+  pings: readonly Ping[],
+): AnalysisState {
   const wordToCategory = new Map<string, string>()
   const wordDisplay = new Map<string, string>()
   const categoryItems = new Map<string, string[]>()
@@ -221,9 +289,9 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
 
   for (const category of enabled) {
     categoryItems.set(category.id, category.items)
-    categoryNameToId.set(normalizeWord(category.name), category.id)
+    categoryNameToId.set(normalizeItem(category.name), category.id)
     for (const item of category.items) {
-      const key = normalizeWord(item)
+      const key = normalizeItem(item)
       wordToCategory.set(key, category.id)
       wordDisplay.set(key, item)
     }
@@ -258,52 +326,54 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     })
   }
 
-  const coOccurrence = new Map<string, PairStat>()
-  const independentMerges = new Map<string, PairStat>()
+  return {
+    enabled,
+    wordToCategory,
+    wordDisplay,
+    categoryItems,
+    categoryNameToId,
+    wordAccum,
+    categoryAccum,
+    coOccurrence: new Map(),
+    independentMerges: new Map(),
+    mistakeAccum: new Map(),
+    playerAccum: new Map(),
+    playerTerms: new Map(),
+    termDisplay: new Map(),
+    searchOccurrences: new Map(),
+    versionAccum: new Map(),
+    mistakeReporters: new Set(),
+    playerMistakeCategories: new Map(),
+    playerMistakeWords: new Map(),
+    latestPingByPlayer: latestPingsByPlayer(pings),
+    totalMerges: 0,
+    totalMergedWords: 0,
+    latestGroupTotal: 0,
+  }
+}
 
-  const mistakeAccum = new Map<
-    string,
-    { a: string; b: string; players: Set<string>; occurrences: number }
-  >()
-
-  const playerAccum = new Map<string, PlayerStat>()
-  const playerTerms = new Map<string, Set<string>>()
-  const termDisplay = new Map<string, string>()
-  const searchOccurrences = new Map<string, number>()
-  const versionAccum = new Map<
-    string,
-    { pings: number; players: Set<string>; dates: string[] }
-  >()
-
-  // Per-player mistake attribution, accumulated across all of a player's pings
-  // (each ping reports only the mistakes since the previous one).
-  const mistakeReporters = new Set<string>()
-  const playerMistakeCategories = new Map<string, Set<string>>()
-  const playerMistakeWords = new Map<string, Set<string>>()
-
-  let totalMerges = 0
-  let totalMergedWords = 0
-
-  // Board statistics are per player, not per ping: a player who pings many
-  // times would otherwise dominate every category and word. Each player
-  // contributes only their latest board.
-  const latestPingByPlayer = new Map<string, Ping>()
+/** Each player's most recent ping, which carries their current board. */
+function latestPingsByPlayer(pings: readonly Ping[]): Map<string, Ping> {
+  const latest = new Map<string, Ping>()
   for (const ping of pings) {
-    const current = latestPingByPlayer.get(ping.playerId)
+    const current = latest.get(ping.playerId)
     if (current === undefined || isLaterPing(ping, current)) {
-      latestPingByPlayer.set(ping.playerId, ping)
+      latest.set(ping.playerId, ping)
     }
   }
+  return latest
+}
 
+/** Accumulate per-player counters, search terms, mistakes, and versions. */
+function accumulatePings(state: AnalysisState, pings: readonly Ping[]): void {
   for (const ping of pings) {
-    const groups = Array.isArray(ping.merges) ? ping.merges : []
-    for (const group of groups) {
-      const leaves = collectLeaves(group)
-      totalMerges += 1
-      totalMergedWords += leaves.length
+    for (const group of ping.merges) {
+      const leaves = structureLeaves(group)
+      state.totalMerges += 1
+      state.totalMergedWords += leaves.length
     }
 
-    const player = playerAccum.get(ping.playerId) ?? {
+    const player = getOrCreate(state.playerAccum, ping.playerId, () => ({
       playerId: ping.playerId,
       pings: 0,
       mistakes: 0,
@@ -316,7 +386,7 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       duckduckgoLookups: 0,
       wikipediaLookups: 0,
       colorChanges: 0,
-    }
+    }))
     player.pings += 1
     player.mistakes = Math.max(player.mistakes, toNumber(ping.mistakes))
     player.drags = Math.max(player.drags, toNumber(ping.dragsWithoutMerge))
@@ -343,79 +413,81 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       player.colorChanges,
       toNumber(ping.colorChanges),
     )
-    playerAccum.set(ping.playerId, player)
 
-    const terms = playerTerms.get(ping.playerId) ?? new Set<string>()
-    const recent = Array.isArray(ping.recentSearches) ? ping.recentSearches : []
-    for (const raw of recent) {
-      if (typeof raw !== 'string') continue
+    const terms = getOrCreate(state.playerTerms, ping.playerId, () => new Set<string>())
+    for (const raw of ping.recentSearches) {
       const trimmed = raw.trim()
       if (trimmed === '') continue
-      const key = normalizeWord(trimmed)
-      if (!termDisplay.has(key)) termDisplay.set(key, trimmed)
+      const key = normalizeItem(trimmed)
+      if (!state.termDisplay.has(key)) state.termDisplay.set(key, trimmed)
       terms.add(key)
-      searchOccurrences.set(key, (searchOccurrences.get(key) ?? 0) + 1)
+      state.searchOccurrences.set(key, (state.searchOccurrences.get(key) ?? 0) + 1)
     }
-    playerTerms.set(ping.playerId, terms)
 
-    if (ping.reportsMistakes) mistakeReporters.add(ping.playerId)
+    if (ping.reportsMistakes) state.mistakeReporters.add(ping.playerId)
 
-    const recentMistakes = Array.isArray(ping.recentMistakes)
-      ? ping.recentMistakes
-      : []
-    for (const mistake of recentMistakes) {
+    for (const mistake of ping.recentMistakes) {
+      // Key on the normalized, order-independent pair so a config that changed a
+      // category's casing does not split one confusion into two rows.
+      const draggedKey = normalizeItem(mistake.draggedCategory)
+      const targetKey = normalizeItem(mistake.targetCategory)
       const [a, b] =
-        mistake.draggedCategory <= mistake.targetCategory
+        draggedKey <= targetKey
           ? [mistake.draggedCategory, mistake.targetCategory]
           : [mistake.targetCategory, mistake.draggedCategory]
-      const key = `${a}${PAIR_SEPARATOR}${b}`
-      const entry = mistakeAccum.get(key) ?? {
+      const key = [draggedKey, targetKey].sort().join(KEY_SEPARATOR)
+      const entry = getOrCreate(state.mistakeAccum, key, () => ({
         a,
         b,
         players: new Set<string>(),
         occurrences: 0,
-      }
+      }))
       entry.players.add(ping.playerId)
       entry.occurrences += 1
-      mistakeAccum.set(key, entry)
 
-      const draggedId = categoryNameToId.get(normalizeWord(mistake.draggedCategory))
-      const targetId = categoryNameToId.get(normalizeWord(mistake.targetCategory))
+      const draggedId = state.categoryNameToId.get(draggedKey)
+      const targetId = state.categoryNameToId.get(targetKey)
       if (draggedId !== undefined) {
-        addToSet(playerMistakeCategories, ping.playerId, draggedId)
+        addToSet(state.playerMistakeCategories, ping.playerId, draggedId)
       }
       if (targetId !== undefined) {
-        addToSet(playerMistakeCategories, ping.playerId, targetId)
+        addToSet(state.playerMistakeCategories, ping.playerId, targetId)
       }
       for (const word of [...mistake.draggedWords, ...mistake.targetWords]) {
-        const wordKey = normalizeWord(word)
-        if (wordToCategory.has(wordKey)) {
-          addToSet(playerMistakeWords, ping.playerId, wordKey)
+        const wordKey = normalizeItem(word)
+        if (state.wordToCategory.has(wordKey)) {
+          addToSet(state.playerMistakeWords, ping.playerId, wordKey)
         }
       }
     }
 
     const commit = ping.gitCommit ?? 'unknown'
-    const version = versionAccum.get(commit) ?? {
+    const version = getOrCreate(state.versionAccum, commit, () => ({
       pings: 0,
       players: new Set<string>(),
       dates: [],
-    }
+    }))
     version.pings += 1
     version.players.add(ping.playerId)
     if (ping.receivedAt !== '') version.dates.push(ping.receivedAt)
-    versionAccum.set(commit, version)
   }
+}
 
-  let latestGroupTotal = 0
-  for (const ping of latestPingByPlayer.values()) {
+/**
+ * Accumulate category and word statistics from each player's latest board.
+ *
+ * Per-player mistake attribution is accumulated across all of a player's pings
+ * (each ping reports only the mistakes since the previous one).
+ */
+function accumulateBoards(state: AnalysisState): void {
+  for (const ping of state.latestPingByPlayer.values()) {
     const playerId = ping.playerId
-    const groups = Array.isArray(ping.merges) ? ping.merges : []
-    latestGroupTotal += groups.length
+    const groups = ping.merges
+    state.latestGroupTotal += groups.length
 
-    const reports = mistakeReporters.has(playerId)
-    const mistakeCategories = playerMistakeCategories.get(playerId) ?? new Set<string>()
-    const mistakeWords = playerMistakeWords.get(playerId) ?? new Set<string>()
+    const reports = state.mistakeReporters.has(playerId)
+    const mistakeCategories = state.playerMistakeCategories.get(playerId) ?? new Set<string>()
+    const mistakeWords = state.playerMistakeWords.get(playerId) ?? new Set<string>()
 
     const groupSizes = new Map<string, number>()
     const mergedCategories = new Set<string>()
@@ -424,17 +496,17 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     const fullOverlapByCategory = new Map<string, number>()
 
     for (const group of groups) {
-      const leaves = collectLeaves(group)
+      const leaves = structureLeaves(group)
       const size = leaves.length
 
       for (const leaf of leaves) {
-        const key = normalizeWord(leaf)
+        const key = normalizeItem(leaf)
         if (size > (groupSizes.get(key) ?? 0)) groupSizes.set(key, size)
       }
 
       const counts = new Map<string, number>()
       for (const leaf of leaves) {
-        const categoryId = wordToCategory.get(normalizeWord(leaf))
+        const categoryId = state.wordToCategory.get(normalizeItem(leaf))
         if (categoryId !== undefined) {
           counts.set(categoryId, (counts.get(categoryId) ?? 0) + 1)
         }
@@ -445,12 +517,12 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
           largestByCategory.set(categoryId, count)
           const leavesOfCategory = new Set<string>()
           for (const leaf of leaves) {
-            const key = normalizeWord(leaf)
-            if (wordToCategory.get(key) === categoryId) leavesOfCategory.add(key)
+            const key = normalizeItem(leaf)
+            if (state.wordToCategory.get(key) === categoryId) leavesOfCategory.add(key)
           }
           largestLeavesByCategory.set(categoryId, leavesOfCategory)
         }
-        const total = categoryItems.get(categoryId)?.length ?? 0
+        const total = state.categoryItems.get(categoryId)?.length ?? 0
         if (size >= total && count > (fullOverlapByCategory.get(categoryId) ?? 0)) {
           fullOverlapByCategory.set(categoryId, count)
         }
@@ -458,19 +530,19 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
 
       if (size >= 2) {
         for (const leaf of leaves) {
-          const categoryId = wordToCategory.get(normalizeWord(leaf))
+          const categoryId = state.wordToCategory.get(normalizeItem(leaf))
           if (categoryId !== undefined) mergedCategories.add(categoryId)
         }
       }
     }
 
-    for (const category of enabled) {
+    for (const category of state.enabled) {
       const categoryId = category.id
       const merged = mergedCategories.has(categoryId)
       const confused = mistakeCategories.has(categoryId)
       if (!merged && !confused) continue
 
-      const accum = categoryAccum.get(categoryId)
+      const accum = state.categoryAccum.get(categoryId)
       if (accum === undefined) continue
 
       accum.players += 1
@@ -498,23 +570,21 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
         const leaves = largestLeavesByCategory.get(categoryId)
         if (leaves !== undefined) {
           const missing = category.items
-            .map((item) => normalizeWord(item))
+            .map((item) => normalizeItem(item))
             .filter((key) => !leaves.has(key))
-          if (missing.length === 1) {
-            const missingKey = missing[0]
-            // Only a word the player left unmerged counts as "left out"; a
-            // word merged into a different group is not the last one unsolved.
-            if ((groupSizes.get(missingKey) ?? 1) < 2) {
-              const word = wordAccum.get(missingKey)
-              if (word !== undefined) word.leftOutCount += 1
-            }
+          const missingKey = missing.length === 1 ? missing[0] : undefined
+          // Only a word the player left unmerged counts as "left out"; a
+          // word merged into a different group is not the last one unsolved.
+          if (missingKey !== undefined && (groupSizes.get(missingKey) ?? 1) < 2) {
+            const word = state.wordAccum.get(missingKey)
+            if (word !== undefined) word.leftOutCount += 1
           }
         }
       }
     }
 
-    for (const [key, accum] of wordAccum) {
-      const categoryId = wordToCategory.get(key)
+    for (const [key, accum] of state.wordAccum) {
+      const categoryId = state.wordToCategory.get(key)
       if (categoryId === undefined) continue
       const merged = mergedCategories.has(categoryId)
       const confused = mistakeWords.has(key)
@@ -536,31 +606,47 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       }
     }
   }
+}
 
-  // Count pairs once per player, using each player's latest board.
-  for (const ping of latestPingByPlayer.values()) {
+/** Count co-occurring and independent word pairs once per player. */
+function accumulatePairs(state: AnalysisState): void {
+  for (const ping of state.latestPingByPlayer.values()) {
     const groups = Array.isArray(ping.merges) ? ping.merges : []
     for (const group of groups) {
-      const leaves = collectLeaves(group)
+      const leaves = structureLeaves(group)
       for (let i = 0; i < leaves.length; i += 1) {
+        const a = leaves[i]
+        if (a === undefined) continue
         for (let j = i + 1; j < leaves.length; j += 1) {
-          addPair(coOccurrence, leaves[i], leaves[j])
+          const b = leaves[j]
+          if (b === undefined) continue
+          addPair(state.coOccurrence, a, b)
         }
       }
       for (const [a, b] of independentMergePairs(group)) {
-        addPair(independentMerges, a, b)
+        addPair(state.independentMerges, a, b)
       }
     }
   }
+}
 
-  const players: PlayerStat[] = [...playerAccum.values()]
+function buildPlayers(state: AnalysisState): PlayerStat[] {
+  const players = [...state.playerAccum.values()]
   players.sort((a, b) => b.pings - a.pings || b.mistakes - a.mistakes)
+  return players
+}
 
+function buildOverview(
+  state: AnalysisState,
+  pings: readonly Ping[],
+  players: readonly PlayerStat[],
+): Overview {
   const range = dateRange(pings.map((ping) => ping.receivedAt))
+  const totalPings = pings.length
 
-  const overview: Overview = {
+  return {
     totalPings,
-    uniquePlayers: playerAccum.size,
+    uniquePlayers: state.playerAccum.size,
     firstPing: range.first,
     lastPing: range.last,
     avgMistakes: mean(players.map((player) => player.mistakes)),
@@ -579,16 +665,21 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       players.map((player) => player.wikipediaLookups),
     ),
     avgColorChanges: mean(players.map((player) => player.colorChanges)),
-    avgMergesPerPing: totalPings > 0 ? totalMerges / totalPings : 0,
+    avgMergesPerPing: totalPings > 0 ? state.totalMerges / totalPings : 0,
     avgMergesPerPlayer:
-      latestPingByPlayer.size > 0 ? latestGroupTotal / latestPingByPlayer.size : 0,
-    avgPingsPerPlayer: playerAccum.size > 0 ? totalPings / playerAccum.size : 0,
-    totalMerges,
-    totalMergedWords,
+      state.latestPingByPlayer.size > 0
+        ? state.latestGroupTotal / state.latestPingByPlayer.size
+        : 0,
+    avgPingsPerPlayer:
+      state.playerAccum.size > 0 ? totalPings / state.playerAccum.size : 0,
+    totalMerges: state.totalMerges,
+    totalMergedWords: state.totalMergedWords,
   }
+}
 
-  const categoryStats: CategoryStat[] = enabled.map((category) => {
-    const accum = categoryAccum.get(category.id)
+function buildCategoryStats(state: AnalysisState): CategoryStat[] {
+  const stats: CategoryStat[] = state.enabled.map((category) => {
+    const accum = state.categoryAccum.get(category.id)
     const engagedPlayers = accum?.players ?? 0
     const mergedPlayers = accum?.mergedPlayers ?? 0
     const completions = accum?.completions ?? 0
@@ -615,17 +706,20 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
         mistakeDenominator > 0 ? mistakePlayers / mistakeDenominator : 0,
     }
   })
-  categoryStats.sort(
+  stats.sort(
     (a, b) =>
       b.completionRate - a.completionRate ||
       b.almostRate - a.almostRate ||
       b.avgLargestGroup - a.avgLargestGroup ||
       a.name.localeCompare(b.name),
   )
+  return stats
+}
 
-  const wordStats: WordStat[] = [...wordAccum.entries()].map(([key, accum]) => ({
-    text: wordDisplay.get(key) ?? key,
-    categoryId: wordToCategory.get(key) ?? '',
+function buildWordStats(state: AnalysisState): WordStat[] {
+  const stats: WordStat[] = [...state.wordAccum.entries()].map(([key, accum]) => ({
+    text: state.wordDisplay.get(key) ?? key,
+    categoryId: state.wordToCategory.get(key) ?? '',
     players: accum.players,
     mergeCount: accum.mergeCount,
     mergeRate: accum.players > 0 ? accum.mergeCount / accum.players : 0,
@@ -642,29 +736,38 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     leftOutCount: accum.leftOutCount,
     leftOutRate: accum.players > 0 ? accum.leftOutCount / accum.players : 0,
   }))
-  wordStats.sort(
+  stats.sort(
     (a, b) =>
       b.avgGroupSize - a.avgGroupSize ||
       b.mergeRate - a.mergeRate ||
       a.text.localeCompare(b.text),
   )
+  return stats
+}
 
-  const searchStats: SearchStat[] = [...termDisplay.entries()].map(([key, term]) => {
+function buildSearchStats(state: AnalysisState): SearchStat[] {
+  const stats: SearchStat[] = [...state.termDisplay.entries()].map(([key, term]) => {
     let playersCount = 0
-    for (const terms of playerTerms.values()) {
+    for (const terms of state.playerTerms.values()) {
       if (terms.has(key)) playersCount += 1
     }
     return {
       term,
       players: playersCount,
-      occurrences: searchOccurrences.get(key) ?? 0,
+      occurrences: state.searchOccurrences.get(key) ?? 0,
     }
   })
-  searchStats.sort(
-    (a, b) => b.players - a.players || b.occurrences - a.occurrences || a.term.localeCompare(b.term),
+  stats.sort(
+    (a, b) =>
+      b.players - a.players ||
+      b.occurrences - a.occurrences ||
+      a.term.localeCompare(b.term),
   )
+  return stats
+}
 
-  const mistakes: MistakeStat[] = [...mistakeAccum.values()].map((entry) => ({
+function buildMistakes(state: AnalysisState): MistakeStat[] {
+  const mistakes: MistakeStat[] = [...state.mistakeAccum.values()].map((entry) => ({
     a: entry.a,
     b: entry.b,
     players: entry.players.size,
@@ -677,26 +780,52 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       a.a.localeCompare(b.a) ||
       a.b.localeCompare(b.b),
   )
+  return mistakes
+}
 
-  const versions: VersionStat[] = [...versionAccum.entries()].map(([commit, accum]) => {
-    const range = dateRange(accum.dates)
-    return {
-      commit,
-      pings: accum.pings,
-      players: accum.players.size,
-      firstPing: range.first,
-      lastPing: range.last,
-    }
-  })
-  versions.sort((a, b) => b.pings - a.pings || a.commit.localeCompare(b.commit))
-
-  // Custom names are reported only when they change, so reconstruct each
-  // player's current names per category by merging their pings in receivedAt
-  // order (a later ping overrides an earlier one).
-  const playerCategoryNames = new Map<string, Map<string, string[]>>()
-  const orderedPings = [...pings].sort(
-    (a, b) => pingTime(a.receivedAt) - pingTime(b.receivedAt),
+function buildVersions(state: AnalysisState): VersionStat[] {
+  const versions: VersionStat[] = [...state.versionAccum.entries()].map(
+    ([commit, accum]) => {
+      const range = dateRange(accum.dates)
+      return {
+        commit,
+        pings: accum.pings,
+        players: accum.players.size,
+        firstPing: range.first,
+        lastPing: range.last,
+      }
+    },
   )
+  versions.sort(
+    (a, b) =>
+      pingTime(b.lastPing ?? '') - pingTime(a.lastPing ?? '') ||
+      b.pings - a.pings ||
+      a.commit.localeCompare(b.commit),
+  )
+  return versions
+}
+
+/**
+ * Reconstruct each player's current custom category names.
+ *
+ * Custom names are reported only when they change, so merge each player's pings
+ * in receivedAt order (a later ping overrides an earlier one).
+ */
+function buildCategoryNames(
+  pings: readonly Ping[],
+  enabled: readonly CategoryConfig[],
+): CategoryNameStat[] {
+  const playerCategoryNames = new Map<string, Map<string, string[]>>()
+  // Sort by received time, breaking ties (and unparseable dates, which all map
+  // to 0) by arrival order, since pings arrive oldest-first.
+  const orderedPings = pings
+    .map((ping, index) => ({ ping, index }))
+    .sort(
+      (a, b) =>
+        pingTime(a.ping.receivedAt) - pingTime(b.ping.receivedAt) ||
+        a.index - b.index,
+    )
+    .map((entry) => entry.ping)
   for (const ping of orderedPings) {
     const entries = Object.entries(ping.categoryNames)
     if (entries.length === 0) continue
@@ -726,7 +855,7 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
     }
   }
 
-  const categoryNameStats: CategoryNameStat[] = []
+  const stats: CategoryNameStat[] = []
   for (const category of enabled) {
     const nameMap = categoryNamePlayers.get(category.id)
     if (nameMap === undefined) continue
@@ -736,32 +865,21 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
       .sort((a, b) => b.players - a.players || a.name.localeCompare(b.name))
     if (names.length === 0) continue
 
-    categoryNameStats.push({ id: category.id, name: category.name, names })
+    stats.push({ id: category.id, name: category.name, names })
   }
   const namedPlayers = (stat: CategoryNameStat): number =>
     stat.names.reduce((sum, entry) => sum + entry.players, 0)
-  categoryNameStats.sort(
+  stats.sort(
     (a, b) => namedPlayers(b) - namedPlayers(a) || a.name.localeCompare(b.name),
   )
+  return stats
+}
 
-  const sortPairs = (map: Map<string, PairStat>): PairStat[] =>
-    [...map.values()].sort(
-      (a, b) => b.players - a.players || a.a.localeCompare(b.a) || a.b.localeCompare(b.b),
-    )
-
-  return {
-    generatedAt,
-    overview,
-    categories: categoryStats,
-    words: wordStats,
-    pairs: {
-      coOccurrence: sortPairs(coOccurrence),
-      independentMerges: sortPairs(independentMerges),
-    },
-    searches: searchStats,
-    categoryNames: categoryNameStats,
-    mistakes,
-    players,
-    versions,
-  }
+function sortPairs(map: Map<string, PairStat>): PairStat[] {
+  return [...map.values()].sort(
+    (a, b) =>
+      b.players - a.players ||
+      a.a.localeCompare(b.a) ||
+      a.b.localeCompare(b.b),
+  )
 }

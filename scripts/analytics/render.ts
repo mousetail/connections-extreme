@@ -1,3 +1,4 @@
+import { REQUIRED_ITEMS_PER_CATEGORY } from '../../src/data/validate.ts'
 import type { Analysis, PairStat, WordStat } from './types.ts'
 
 function escapeHtml(value: string): string {
@@ -33,7 +34,10 @@ interface Column {
   numeric?: boolean
 }
 
-function table(columns: readonly Column[], rows: readonly (readonly string[])[]): string {
+/** A table cell: plain HTML, or HTML plus an explicit value to sort by. */
+type Cell = string | { html: string; sort: string }
+
+function table(columns: readonly Column[], rows: readonly (readonly Cell[])[]): string {
   const head = columns
     .map((column) => `<th scope="col">${escapeHtml(column.label)}</th>`)
     .join('')
@@ -43,7 +47,12 @@ function table(columns: readonly Column[], rows: readonly (readonly string[])[])
         `<tr>${row
           .map((cell, index) => {
             const numeric = columns[index]?.numeric === true
-            return `<td${numeric ? ' class="num"' : ''}>${cell}</td>`
+            const html = typeof cell === 'string' ? cell : cell.html
+            const sort =
+              typeof cell === 'string'
+                ? ''
+                : ` data-sort="${escapeHtml(cell.sort)}"`
+            return `<td${numeric ? ' class="num"' : ''}${sort}>${html}</td>`
           })
           .join('')}</tr>`,
     )
@@ -57,29 +66,31 @@ ${body}
 </table>`
 }
 
+function clampPercent(ratio: number): number {
+  return Math.max(0, Math.min(1, ratio)) * 100
+}
+
 function barRow(
   label: string,
   completedRatio: number,
   almostRatio: number,
   valueLabel: string,
 ): string {
-  const clamp = (ratio: number): number => Math.max(0, Math.min(1, ratio)) * 100
   return `<div class="bar-row">
   <span class="bar-label" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
   <span class="bar-track">
-    <span class="bar-fill bar-fill-almost" style="width:${clamp(almostRatio).toFixed(2)}%"></span>
-    <span class="bar-fill bar-fill-done" style="width:${clamp(completedRatio).toFixed(2)}%"></span>
+    <span class="bar-fill bar-fill-almost" style="width:${clampPercent(almostRatio).toFixed(2)}%"></span>
+    <span class="bar-fill bar-fill-done" style="width:${clampPercent(completedRatio).toFixed(2)}%"></span>
   </span>
   <span class="bar-value">${escapeHtml(valueLabel)}</span>
 </div>`
 }
 
 function singleBarRow(label: string, ratio: number, valueLabel: string): string {
-  const clamp = (value: number): number => Math.max(0, Math.min(1, value)) * 100
   return `<div class="bar-row">
   <span class="bar-label" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
   <span class="bar-track">
-    <span class="bar-fill bar-fill-done" style="width:${clamp(ratio).toFixed(2)}%"></span>
+    <span class="bar-fill bar-fill-done" style="width:${clampPercent(ratio).toFixed(2)}%"></span>
   </span>
   <span class="bar-value">${escapeHtml(valueLabel)}</span>
 </div>`
@@ -157,8 +168,8 @@ function renderVersions(analysis: Analysis): string {
     `<code>${escapeHtml(version.commit)}</code>`,
     integer(version.pings),
     integer(version.players),
-    formatDate(version.firstPing),
-    formatDate(version.lastPing),
+    { html: formatDate(version.firstPing), sort: version.firstPing ?? '' },
+    { html: formatDate(version.lastPing), sort: version.lastPing ?? '' },
   ])
 
   return `<section>
@@ -241,7 +252,10 @@ function renderCategories(analysis: Analysis): string {
     integer(category.mistakePlayers),
     integer(category.mistakeDenominator),
     percent(category.mistakeRate),
-    `${integer(category.maxLargestGroup)} / ${integer(category.totalItems)}`,
+    {
+      html: `${integer(category.maxLargestGroup)} / ${integer(category.totalItems)}`,
+      sort: String(category.maxLargestGroup),
+    },
   ])
 
   return `<section>
@@ -251,7 +265,7 @@ function renderCategories(analysis: Analysis): string {
     player who pings many times does not dominate. A category is only counted for a player who
     <em>engaged</em> with it: they merged at least one of its words, or made a rejected merge
     involving it. A category is <em>completed</em> when all of its words sit in a single group,
-    or when a full group of ${integer(categories[0]?.totalItems ?? 20)} words is overwhelmingly
+    or when a full group of ${integer(REQUIRED_ITEMS_PER_CATEGORY)} words is overwhelmingly
     that category (so a solve survives words being renamed or replaced). A category is
     <em>almost completed</em> when it is completed or reached one word short of the current
     config. Completion and almost rates are over players who merged at least one of its words;
@@ -775,9 +789,13 @@ const SCRIPT = `
 (function () {
   function cellValue(row, index) {
     var cell = row.children[index];
-    var raw = cell.getAttribute('data-sort');
-    if (raw === null) raw = cell.textContent || '';
-    var num = parseFloat(raw.replace(/[^0-9.\\-]/g, ''));
+    var sort = cell.getAttribute('data-sort');
+    if (sort !== null) {
+      var n = parseFloat(sort);
+      return isNaN(n) ? sort.trim().toLowerCase() : n;
+    }
+    var raw = cell.textContent || '';
+    var num = parseFloat(raw.replace(/[^0-9.\-]/g, ''));
     return isNaN(num) ? raw.trim().toLowerCase() : num;
   }
   document.querySelectorAll('table.sortable').forEach(function (table) {

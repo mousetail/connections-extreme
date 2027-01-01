@@ -3,12 +3,13 @@ import {
   isCompressedMergeNode,
   type CompressedMergeNode,
 } from '../../src/analytics/mergeCompression.ts'
+import { ANALYTICS_PATH, PRODUCTION_BASE_URL } from '../../src/analytics/endpoint.ts'
 import type { MistakePair } from '../../src/analytics/types.ts'
+import { mistakePair, toNumber } from '../../src/analytics/parse.ts'
+import { isRecord } from '../../src/util/guards.ts'
 import type { Ping } from './types.ts'
 
-export const DEFAULT_BASE_URL = 'https://fractal-hash-backend.mousetail.nl'
-export const STATS_PATH = '/20x20-stats'
-export const MAX_LIMIT = 500
+const MAX_LIMIT = 500
 
 export interface FetchPingsOptions {
   token: string
@@ -35,31 +36,17 @@ interface StatsPage {
  */
 type RawPing = Omit<Ping, 'merges'> & { merges: CompressedMergeNode[][] }
 
-function toNumber(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0
-}
-
 function isMergeGroup(value: unknown): value is CompressedMergeNode[] {
   return Array.isArray(value) && value.every(isCompressedMergeNode)
-}
-
-function stringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === 'string')
-    : []
 }
 
 function parseCategoryNames(
   value: unknown,
 ): Record<string, string | string[]> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return {}
-  }
+  if (!isRecord(value)) return {}
 
   const result: Record<string, string | string[]> = {}
-  for (const [categoryId, entry] of Object.entries(
-    value as Record<string, unknown>,
-  )) {
+  for (const [categoryId, entry] of Object.entries(value)) {
     if (typeof entry === 'string') {
       const trimmed = entry.trim()
       if (trimmed !== '') result[categoryId] = trimmed
@@ -73,90 +60,74 @@ function parseCategoryNames(
   return result
 }
 
-function parseMistakePair(value: unknown): MistakePair | null {
-  if (typeof value !== 'object' || value === null) return null
-  const record = value as Record<string, unknown>
-
-  return {
-    draggedCategory:
-      typeof record.draggedCategory === 'string' ? record.draggedCategory : '',
-    targetCategory:
-      typeof record.targetCategory === 'string' ? record.targetCategory : '',
-    draggedWords: stringList(record.draggedWords),
-    targetWords: stringList(record.targetWords),
-  }
-}
-
 function parsePing(value: unknown): RawPing | null {
-  if (typeof value !== 'object' || value === null) return null
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return null
 
-  const playerId = typeof record.playerId === 'string' ? record.playerId : ''
+  const playerId = typeof value.playerId === 'string' ? value.playerId : ''
   if (playerId === '') return null
 
-  const recentSearches = Array.isArray(record.recentSearches)
-    ? record.recentSearches.filter((term): term is string => typeof term === 'string')
+  const recentSearches = Array.isArray(value.recentSearches)
+    ? value.recentSearches.filter((term): term is string => typeof term === 'string')
     : []
 
-  const merges = Array.isArray(record.merges)
-    ? record.merges.filter(isMergeGroup)
+  const merges = Array.isArray(value.merges)
+    ? value.merges.filter(isMergeGroup)
     : []
 
-  const rawMistakes = record.recentMistakes
+  const rawMistakes = value.recentMistakes
   const reportsMistakes = Array.isArray(rawMistakes)
   const recentMistakes = Array.isArray(rawMistakes)
     ? rawMistakes
-        .map(parseMistakePair)
+        .map(mistakePair)
         .filter((pair): pair is MistakePair => pair !== null)
     : []
 
   return {
     playerId,
-    mistakes: toNumber(record.mistakes),
-    dragsWithoutMerge: toNumber(record.dragsWithoutMerge),
-    searches: toNumber(record.searches),
-    partialSearches: toNumber(record.partialSearches),
-    customCategoryNames: toNumber(record.customCategoryNames),
-    centerUses: toNumber(record.centerUses),
-    shuffleUses: toNumber(record.shuffleUses),
-    duckduckgoLookups: toNumber(record.duckduckgoLookups),
-    wikipediaLookups: toNumber(record.wikipediaLookups),
-    colorChanges: toNumber(record.colorChanges),
-    categoryNames: parseCategoryNames(record.categoryNames),
+    mistakes: toNumber(value.mistakes),
+    dragsWithoutMerge: toNumber(value.dragsWithoutMerge),
+    searches: toNumber(value.searches),
+    partialSearches: toNumber(value.partialSearches),
+    customCategoryNames: toNumber(value.customCategoryNames),
+    centerUses: toNumber(value.centerUses),
+    shuffleUses: toNumber(value.shuffleUses),
+    duckduckgoLookups: toNumber(value.duckduckgoLookups),
+    wikipediaLookups: toNumber(value.wikipediaLookups),
+    colorChanges: toNumber(value.colorChanges),
+    categoryNames: parseCategoryNames(value.categoryNames),
     recentSearches,
     recentMistakes,
     merges,
     reportsMistakes,
-    receivedAt: typeof record.receivedAt === 'string' ? record.receivedAt : '',
-    gitCommit: typeof record.gitCommit === 'string' ? record.gitCommit : undefined,
-    cursor: typeof record.cursor === 'string' ? record.cursor : undefined,
+    receivedAt: typeof value.receivedAt === 'string' ? value.receivedAt : '',
+    gitCommit: typeof value.gitCommit === 'string' ? value.gitCommit : undefined,
+    cursor: typeof value.cursor === 'string' ? value.cursor : undefined,
     mergeBaseCursor:
-      typeof record.mergeBaseCursor === 'string'
-        ? record.mergeBaseCursor
+      typeof value.mergeBaseCursor === 'string'
+        ? value.mergeBaseCursor
         : undefined,
   }
 }
 
 function parsePage(data: unknown): StatsPage {
-  if (typeof data !== 'object' || data === null) {
+  if (!isRecord(data)) {
     throw new Error('Unexpected response: expected a JSON object.')
   }
-  const record = data as Record<string, unknown>
 
-  if (!Array.isArray(record.pings)) {
+  if (!Array.isArray(data.pings)) {
     throw new Error('Unexpected response: "pings" is not an array.')
   }
 
   const pings: RawPing[] = []
-  for (const raw of record.pings) {
+  for (const raw of data.pings) {
     const ping = parsePing(raw)
     if (ping !== null) pings.push(ping)
   }
 
   return {
     pings,
-    hasMore: record.has_more === true,
-    nextCursor: typeof record.next_cursor === 'string' ? record.next_cursor : null,
+    hasMore: Boolean(data.has_more),
+    nextCursor: typeof data.next_cursor === 'string' ? data.next_cursor : null,
   }
 }
 
@@ -165,7 +136,7 @@ function parsePage(data: unknown): StatsPage {
  * until `has_more` is false.
  */
 export async function fetchAllPings(options: FetchPingsOptions): Promise<Ping[]> {
-  const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
+  const baseUrl = (options.baseUrl ?? PRODUCTION_BASE_URL).replace(/\/+$/, '')
   const fetchImpl = options.fetchImpl ?? fetch
   const limit = Math.min(Math.max(Math.trunc(options.limit ?? MAX_LIMIT), 1), MAX_LIMIT)
 
@@ -173,7 +144,7 @@ export async function fetchAllPings(options: FetchPingsOptions): Promise<Ping[]>
   let cursor: string | null = null
 
   for (;;) {
-    const url = new URL(`${baseUrl}${STATS_PATH}`)
+    const url = new URL(`${baseUrl}${ANALYTICS_PATH}`)
     url.searchParams.set('limit', String(limit))
     if (cursor !== null) url.searchParams.set('cursor', cursor)
 

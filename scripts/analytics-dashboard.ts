@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { parseCategories } from '../src/data/schema.ts'
+import { PRODUCTION_BASE_URL } from '../src/analytics/endpoint.ts'
+import { validateCategories } from '../src/data/validate.ts'
 import { analyze } from './analytics/analyze.ts'
-import { DEFAULT_BASE_URL, fetchAllPings } from './analytics/fetch.ts'
+import { fetchAllPings } from './analytics/fetch.ts'
 import { renderDashboard } from './analytics/render.ts'
+import { loadCategoriesFile } from './loadCategories.ts'
 
 /**
  * Read-only analytics token for `GET /20x20-stats`.
@@ -29,7 +31,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
   const options: CliOptions = {
     out: DEFAULT_OUTPUT,
     json: DEFAULT_JSON,
-    baseUrl: DEFAULT_BASE_URL,
+    baseUrl: PRODUCTION_BASE_URL,
     token: process.env.TWENTY_BY_TWENTY_TOKEN ?? DEFAULT_TOKEN,
     limit: 500,
     help: false,
@@ -84,7 +86,7 @@ Options:
   --out <path>       Dashboard output path (default: ${DEFAULT_OUTPUT})
   --json <path>      Also write the raw analysis JSON (default: ${DEFAULT_JSON})
   --no-json          Skip the JSON output
-  --base-url <url>   Backend base URL (default: ${DEFAULT_BASE_URL})
+  --base-url <url>   Backend base URL (default: ${PRODUCTION_BASE_URL})
   --token <token>    Bearer token (default: $TWENTY_BY_TWENTY_TOKEN)
   --limit <n>        Page size, 1-500 (default: 500)
   -h, --help         Show this help
@@ -108,8 +110,14 @@ async function main(): Promise<void> {
     throw new Error(`Invalid --limit: ${options.limit}`)
   }
 
-  const configUrl = new URL('../src/data/categories.yaml', import.meta.url)
-  const file = parseCategories(readFileSync(configUrl, 'utf8'))
+  const validation = validateCategories(loadCategoriesFile())
+  if (!validation.ok) {
+    throw new Error(
+      `Invalid categories.yaml: ${validation.issues
+        .map((issue) => issue.message)
+        .join('; ')}`,
+    )
+  }
 
   console.log(`Fetching analytics from ${options.baseUrl} ...`)
   const pings = await fetchAllPings({
@@ -128,7 +136,7 @@ async function main(): Promise<void> {
 
   const analysis = analyze({
     pings,
-    categories: file.categories,
+    categories: validation.categories,
     generatedAt: new Date().toISOString(),
   })
 

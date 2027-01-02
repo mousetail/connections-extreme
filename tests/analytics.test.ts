@@ -686,8 +686,8 @@ describe('recordMistake', () => {
 
     expect(analytics.stats().recentMistakes).toEqual([
       {
-        draggedCategory: 'Travel',
-        targetCategory: 'Food',
+        draggedCategory: 'travel',
+        targetCategory: 'food',
         draggedWords: ['Permit'],
         targetWords: ['Apple'],
       },

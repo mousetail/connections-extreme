@@ -1,6 +1,7 @@
 import type { CategoryConfig } from '../../src/data/schema.ts'
 import { normalizeItem } from '../../src/data/validate.ts'
 import { toNumber } from '../../src/analytics/parse.ts'
+import type { CategoryMedians } from '../../src/analytics/categoryMedians.ts'
 import { structureLeaves } from '../../src/game/mergeTree.ts'
 import type { MergeNode } from '../../src/game/types.ts'
 import type {
@@ -30,6 +31,22 @@ const KEY_SEPARATOR = '\u0000'
  * or replaced. For the 20-item categories this tolerates up to 3 changed words.
  */
 const COMPLETION_TOLERANCE = 0.15
+
+/**
+ * Prior strength, in pseudo-observations, for shrinking a word's difficulty
+ * signals toward its category's mean. A word with `n` engaged players keeps a
+ * fraction `n / (n + DIFFICULTY_PRIOR_STRENGTH)` of its deviation from the
+ * category mean, so a word seen by only a few players is pulled toward the mean
+ * instead of topping the ranking on noise.
+ */
+export const DIFFICULTY_PRIOR_STRENGTH = 5
+
+/**
+ * Minimum engaged players for a word's difficulty score to count as reliable.
+ * Words below this are still scored but flagged `lowSample` and ranked after
+ * the reliable ones.
+ */
+export const MIN_DIFFICULTY_SAMPLE = 5
 
 /**
  * Every independent merge in a group: a pair of words that merged while neither
@@ -207,7 +224,7 @@ interface AnalysisState {
   wordToCategory: Map<string, string>
   wordDisplay: Map<string, string>
   categoryItems: Map<string, string[]>
-  categoryNameToId: Map<string, string>
+  categoryIdToName: Map<string, string>
   wordAccum: Map<string, WordAccum>
   categoryAccum: Map<string, CategoryAccum>
   coOccurrence: Map<string, PairStat>
@@ -231,6 +248,12 @@ export interface AnalyzeOptions {
   pings: readonly Ping[]
   categories: readonly CategoryConfig[]
   generatedAt: string
+  /**
+   * Median solve times from the backend's category-medians endpoint. `null` or
+   * omitted when the endpoint could not be reached, in which case the dashboard
+   * simply shows no solve times.
+   */
+  medians?: CategoryMedians | null
 }
 
 /**
@@ -248,7 +271,12 @@ export interface AnalyzeOptions {
  * Because older pings omit the field, mistake rates are computed only over
  * players whose client reports mistakes.
  */
-export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Analysis {
+export function analyze({
+  pings,
+  categories,
+  generatedAt,
+  medians = null,
+}: AnalyzeOptions): Analysis {
   const state = createAnalysisState(
     categories.filter((category) => category.enabled),
     pings,
@@ -263,7 +291,7 @@ export function analyze({ pings, categories, generatedAt }: AnalyzeOptions): Ana
   return {
     generatedAt,
     overview: buildOverview(state, pings, players),
-    categories: buildCategoryStats(state),
+    categories: buildCategoryStats(state, medians),
     words: buildWordStats(state),
     pairs: {
       coOccurrence: sortPairs(state.coOccurrence),
@@ -285,11 +313,11 @@ function createAnalysisState(
   const wordToCategory = new Map<string, string>()
   const wordDisplay = new Map<string, string>()
   const categoryItems = new Map<string, string[]>()
-  const categoryNameToId = new Map<string, string>()
+  const categoryIdToName = new Map<string, string>()
 
   for (const category of enabled) {
     categoryItems.set(category.id, category.items)
-    categoryNameToId.set(normalizeItem(category.name), category.id)
+    categoryIdToName.set(category.id, category.name)
     for (const item of category.items) {
       const key = normalizeItem(item)
       wordToCategory.set(key, category.id)
@@ -331,7 +359,7 @@ function createAnalysisState(
     wordToCategory,
     wordDisplay,
     categoryItems,
-    categoryNameToId,
+    categoryIdToName,
     wordAccum,
     categoryAccum,
     coOccurrence: new Map(),
@@ -427,30 +455,26 @@ function accumulatePings(state: AnalysisState, pings: readonly Ping[]): void {
     if (ping.reportsMistakes) state.mistakeReporters.add(ping.playerId)
 
     for (const mistake of ping.recentMistakes) {
-      // Key on the normalized, order-independent pair so a config that changed a
-      // category's casing does not split one confusion into two rows.
-      const draggedKey = normalizeItem(mistake.draggedCategory)
-      const targetKey = normalizeItem(mistake.targetCategory)
+      // The client reports category ids, so the pair is already canonical; sort
+      // it so a confusion counts the same whichever bubble was dragged.
+      const draggedId = mistake.draggedCategory
+      const targetId = mistake.targetCategory
       const [a, b] =
-        draggedKey <= targetKey
-          ? [mistake.draggedCategory, mistake.targetCategory]
-          : [mistake.targetCategory, mistake.draggedCategory]
-      const key = [draggedKey, targetKey].sort().join(KEY_SEPARATOR)
+        draggedId <= targetId ? [draggedId, targetId] : [targetId, draggedId]
+      const key = pairKey(draggedId, targetId)
       const entry = getOrCreate(state.mistakeAccum, key, () => ({
-        a,
-        b,
+        a: state.categoryIdToName.get(a) ?? a,
+        b: state.categoryIdToName.get(b) ?? b,
         players: new Set<string>(),
         occurrences: 0,
       }))
       entry.players.add(ping.playerId)
       entry.occurrences += 1
 
-      const draggedId = state.categoryNameToId.get(draggedKey)
-      const targetId = state.categoryNameToId.get(targetKey)
-      if (draggedId !== undefined) {
+      if (state.categoryIdToName.has(draggedId)) {
         addToSet(state.playerMistakeCategories, ping.playerId, draggedId)
       }
-      if (targetId !== undefined) {
+      if (state.categoryIdToName.has(targetId)) {
         addToSet(state.playerMistakeCategories, ping.playerId, targetId)
       }
       for (const word of [...mistake.draggedWords, ...mistake.targetWords]) {
@@ -677,7 +701,10 @@ function buildOverview(
   }
 }
 
-function buildCategoryStats(state: AnalysisState): CategoryStat[] {
+function buildCategoryStats(
+  state: AnalysisState,
+  medians: CategoryMedians | null,
+): CategoryStat[] {
   const stats: CategoryStat[] = state.enabled.map((category) => {
     const accum = state.categoryAccum.get(category.id)
     const engagedPlayers = accum?.players ?? 0
@@ -687,6 +714,7 @@ function buildCategoryStats(state: AnalysisState): CategoryStat[] {
     const sumLargest = accum?.sumLargest ?? 0
     const mistakePlayers = accum?.mistakePlayers ?? 0
     const mistakeDenominator = accum?.mistakeDenominator ?? 0
+    const solveTime = medians?.[category.id] ?? null
     return {
       id: category.id,
       name: category.name,
@@ -704,16 +732,99 @@ function buildCategoryStats(state: AnalysisState): CategoryStat[] {
       mistakeDenominator,
       mistakeRate:
         mistakeDenominator > 0 ? mistakePlayers / mistakeDenominator : 0,
+      solveTime,
     }
   })
+  // Hardest first: the median solve time is the difficulty measure, so it leads.
+  // Categories the backend has no median for sort last.
   stats.sort(
     (a, b) =>
+      (b.solveTime?.medianMerges ?? -1) - (a.solveTime?.medianMerges ?? -1) ||
       b.completionRate - a.completionRate ||
       b.almostRate - a.almostRate ||
       b.avgLargestGroup - a.avgLargestGroup ||
       a.name.localeCompare(b.name),
   )
   return stats
+}
+
+/**
+ * Standardize one signal across a category's words, shrinking each word's
+ * deviation toward the category mean by its sample size.
+ *
+ * Returns a z-score per word. The z-score is `(value - mean) / std`, scaled by
+ * `n / (n + DIFFICULTY_PRIOR_STRENGTH)` so a word seen by few players is pulled
+ * toward the mean. When every word has the same value there is no spread to
+ * compare against, so every z-score is 0.
+ */
+function standardizeSignal(
+  words: readonly WordStat[],
+  value: (word: WordStat) => number,
+  sample: (word: WordStat) => number,
+): Map<WordStat, number> {
+  const raw = words.map(value)
+  const mean = raw.reduce((sum, v) => sum + v, 0) / raw.length
+  const variance = raw.reduce((sum, v) => sum + (v - mean) ** 2, 0) / raw.length
+  const std = Math.sqrt(variance)
+
+  const scores = new Map<WordStat, number>()
+  for (const word of words) {
+    if (std === 0) {
+      scores.set(word, 0)
+      continue
+    }
+    const n = sample(word)
+    scores.set(
+      word,
+      ((value(word) - mean) / std) * (n / (n + DIFFICULTY_PRIOR_STRENGTH)),
+    )
+  }
+  return scores
+}
+
+/**
+ * Score every word's difficulty as the sum of three category-standardized,
+ * sample-shrunk signals: left-out rate, mistake rate, and the inverse merge
+ * rate. Higher is harder.
+ *
+ * Each signal is z-scored within the word's category, so a word is judged
+ * against its own category's peers and the category's overall difficulty
+ * cancels out. Each z-score is then shrunk toward the category mean by the
+ * word's sample size, so a word seen by only a few players cannot top the
+ * ranking on noise. Words no player engaged with carry no signal and stay 0.
+ */
+function applyDifficultyScores(stats: WordStat[]): void {
+  const byCategory = new Map<string, WordStat[]>()
+  for (const word of stats) {
+    const group = byCategory.get(word.categoryId)
+    if (group === undefined) byCategory.set(word.categoryId, [word])
+    else group.push(word)
+  }
+
+  for (const group of byCategory.values()) {
+    // Only words with data define the category baseline; a word nobody engaged
+    // with must not skew the mean.
+    const scored = group.filter((word) => word.players > 0)
+    if (scored.length < 2) continue
+
+    const leftOut = standardizeSignal(scored, (w) => w.leftOutRate, (w) => w.players)
+    const mistake = standardizeSignal(
+      scored,
+      (w) => w.mistakeRate,
+      (w) => w.mistakeDenominator,
+    )
+    const inverseMerge = standardizeSignal(
+      scored,
+      (w) => 1 - w.mergeRate,
+      (w) => w.players,
+    )
+    for (const word of scored) {
+      word.difficulty =
+        (leftOut.get(word) ?? 0) +
+        (mistake.get(word) ?? 0) +
+        (inverseMerge.get(word) ?? 0)
+    }
+  }
 }
 
 function buildWordStats(state: AnalysisState): WordStat[] {
@@ -735,10 +846,16 @@ function buildWordStats(state: AnalysisState): WordStat[] {
         : 0,
     leftOutCount: accum.leftOutCount,
     leftOutRate: accum.players > 0 ? accum.leftOutCount / accum.players : 0,
+    difficulty: 0,
+    lowSample: accum.players < MIN_DIFFICULTY_SAMPLE,
   }))
+  applyDifficultyScores(stats)
+  // Easiest first. Words no player engaged with carry no difficulty signal, so
+  // they sort after every scored word rather than to the top on a score of 0.
   stats.sort(
     (a, b) =>
-      b.avgGroupSize - a.avgGroupSize ||
+      Number(a.players === 0) - Number(b.players === 0) ||
+      a.difficulty - b.difficulty ||
       b.mergeRate - a.mergeRate ||
       a.text.localeCompare(b.text),
   )

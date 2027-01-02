@@ -1,5 +1,5 @@
 import { currentMerges } from '../game/mergeTree.ts'
-import { categoryName, findBubbleById } from '../game/lookup.ts'
+import { findBubbleById } from '../game/lookup.ts'
 import { normalizeSearchText } from '../game/search.ts'
 import type { Bubble, GameState, MergeNode } from '../game/types.ts'
 import { isRecord } from '../util/guards.ts'
@@ -421,8 +421,8 @@ function mistakePairFor(
   if (dragged === undefined || target === undefined) return null
 
   return {
-    draggedCategory: categoryName(state, dragged.categoryId),
-    targetCategory: categoryName(state, target.categoryId),
+    draggedCategory: dragged.categoryId,
+    targetCategory: target.categoryId,
     draggedWords: bubbleWords(state, dragged),
     targetWords: bubbleWords(state, target),
   }

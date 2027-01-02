@@ -368,8 +368,8 @@ describe('analyze (mistake attribution)', () => {
         merges: [['a1', 'a2']],
         recentMistakes: [
           {
-            draggedCategory: 'Alpha',
-            targetCategory: 'Beta',
+            draggedCategory: 'a',
+            targetCategory: 'b',
             draggedWords: ['a1'],
             targetWords: ['b1'],
           },
@@ -402,8 +402,8 @@ describe('analyze (mistake attribution)', () => {
         merges: [['a1', 'a2']],
         recentMistakes: [
           {
-            draggedCategory: 'Alpha',
-            targetCategory: 'Beta',
+            draggedCategory: 'a',
+            targetCategory: 'b',
             draggedWords: ['a1'],
             targetWords: ['b1'],
           },
@@ -448,6 +448,70 @@ describe('analyze (left-out word)', () => {
   })
 })
 
+describe('analyze (word difficulty)', () => {
+  const difficultyCategories: CategoryConfig[] = [
+    { id: 'c', name: 'Charlie', enabled: true, items: ['e1', 'e2', 'e3', 'h1'] },
+    { id: 'd', name: 'Delta', enabled: true, items: ['z1', 'z2'] },
+  ]
+
+  // Four players merge the three easy words but leave h1 out; two more merge the
+  // whole category. h1 is therefore rarely merged and often left out.
+  const difficultyPings: Ping[] = [
+    ...['p1', 'p2', 'p3', 'p4'].map((playerId) =>
+      ping({ playerId, merges: [['e1', 'e2', 'e3']] }),
+    ),
+    ...['p5', 'p6'].map((playerId) =>
+      ping({ playerId, merges: [['e1', 'e2', 'e3', 'h1']] }),
+    ),
+  ]
+
+  const analysis = analyze({
+    pings: difficultyPings,
+    categories: difficultyCategories,
+    generatedAt: '2026-02-01T00:00:00Z',
+  })
+
+  it('scores a rarely merged, often left-out word as harder than its peers', () => {
+    const hard = must(analysis.words.find((word) => word.text === 'h1'))
+    const easy = must(analysis.words.find((word) => word.text === 'e1'))
+    expect(hard.difficulty).toBeGreaterThan(easy.difficulty)
+    expect(hard.difficulty).toBeGreaterThan(0)
+    expect(easy.difficulty).toBeLessThan(0)
+  })
+
+  it('does not flag a word with enough engaged players as low sample', () => {
+    const hard = must(analysis.words.find((word) => word.text === 'h1'))
+    expect(hard.players).toBe(6)
+    expect(hard.lowSample).toBe(false)
+  })
+
+  it('flags a word seen by fewer than the minimum players', () => {
+    const small = analyze({
+      pings: [
+        ping({ playerId: 'p1', merges: [['e1', 'e2']] }),
+        ping({ playerId: 'p2', merges: [['e1', 'e2']] }),
+      ],
+      categories: difficultyCategories,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const e1 = must(small.words.find((word) => word.text === 'e1'))
+    expect(e1.players).toBe(2)
+    expect(e1.lowSample).toBe(true)
+  })
+
+  it('leaves words no player engaged with unscored', () => {
+    const lonely = analyze({
+      pings: [ping({ playerId: 'p1', merges: [['e1', 'e2']] })],
+      categories: difficultyCategories,
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const z1 = must(lonely.words.find((word) => word.text === 'z1'))
+    expect(z1.players).toBe(0)
+    expect(z1.difficulty).toBe(0)
+    expect(z1.lowSample).toBe(true)
+  })
+})
+
 describe('analyze (mistakes)', () => {
   it('aggregates confused category pairs per player, ignoring direction', () => {
     const pings: Ping[] = [
@@ -455,8 +519,8 @@ describe('analyze (mistakes)', () => {
         playerId: 'p1',
         recentMistakes: [
           {
-            draggedCategory: 'Travel',
-            targetCategory: 'Food',
+            draggedCategory: 'travel',
+            targetCategory: 'food',
             draggedWords: ['Permit'],
             targetWords: ['Apple'],
           },
@@ -466,8 +530,8 @@ describe('analyze (mistakes)', () => {
         playerId: 'p1',
         recentMistakes: [
           {
-            draggedCategory: 'Food',
-            targetCategory: 'Travel',
+            draggedCategory: 'food',
+            targetCategory: 'travel',
             draggedWords: ['Bread'],
             targetWords: ['Visa'],
           },
@@ -477,8 +541,8 @@ describe('analyze (mistakes)', () => {
         playerId: 'p2',
         recentMistakes: [
           {
-            draggedCategory: 'Travel',
-            targetCategory: 'Food',
+            draggedCategory: 'travel',
+            targetCategory: 'food',
             draggedWords: ['Permit'],
             targetWords: ['Apple'],
           },
@@ -488,7 +552,7 @@ describe('analyze (mistakes)', () => {
 
     const analysis = analyze({ pings, categories, generatedAt: '2026-02-01T00:00:00Z' })
     expect(analysis.mistakes).toEqual([
-      { a: 'Food', b: 'Travel', players: 2, occurrences: 3 },
+      { a: 'food', b: 'travel', players: 2, occurrences: 3 },
     ])
   })
 
@@ -536,6 +600,68 @@ describe('analyze (completion tolerance)', () => {
     const category = must(analysis.categories[0])
     expect(category.completions).toBe(0)
     expect(category.almostCompletions).toBe(0)
+  })
+})
+
+describe('analyze (solve times)', () => {
+  function category(id: string, items: string[]): CategoryConfig {
+    return { id, name: id.toUpperCase(), enabled: true, items }
+  }
+
+  const solveCategories: CategoryConfig[] = [
+    category('a', ['a1', 'a2', 'a3']),
+    category('b', ['b1', 'b2', 'b3']),
+    category('c', ['c1', 'c2', 'c3']),
+  ]
+
+  function solveTime(analysis: ReturnType<typeof analyze>, id: string) {
+    return must(analysis.categories.find((entry) => entry.id === id))
+  }
+
+  it('attaches the backend medians to the matching categories', () => {
+    const analysis = analyze({
+      pings: [ping({ playerId: 'p1', merges: [['a1', 'a2', 'a3']] })],
+      categories: solveCategories,
+      generatedAt: '2026-02-01T00:00:00Z',
+      medians: {
+        a: { medianMerges: 42, completedPlayers: 3, sampleSize: 5 },
+      },
+    })
+
+    expect(solveTime(analysis, 'a').solveTime).toEqual({
+      medianMerges: 42,
+      completedPlayers: 3,
+      sampleSize: 5,
+    })
+    // The endpoint omits categories nobody completed.
+    expect(solveTime(analysis, 'b').solveTime).toBeNull()
+  })
+
+  it('leaves every solve time empty when the endpoint is unavailable', () => {
+    const analysis = analyze({
+      pings: [ping({ playerId: 'p1', merges: [['a1', 'a2', 'a3']] })],
+      categories: solveCategories,
+      generatedAt: '2026-02-01T00:00:00Z',
+      medians: null,
+    })
+
+    expect(analysis.categories.every((entry) => entry.solveTime === null)).toBe(
+      true,
+    )
+  })
+
+  it('sorts categories by median solve time, hardest first', () => {
+    const analysis = analyze({
+      pings: [ping({ playerId: 'p1', merges: [['a1', 'a2', 'a3']] })],
+      categories: solveCategories,
+      generatedAt: '2026-02-01T00:00:00Z',
+      medians: {
+        a: { medianMerges: 10, completedPlayers: 1, sampleSize: 1 },
+        b: { medianMerges: 90, completedPlayers: 1, sampleSize: 1 },
+      },
+    })
+
+    expect(analysis.categories.map((entry) => entry.id)).toEqual(['b', 'a', 'c'])
   })
 })
 
@@ -680,6 +806,154 @@ describe('fetchAllPings', () => {
   })
 })
 
+describe('fetchAllPings (page cache)', () => {
+  function jsonResponse(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    })
+  }
+
+  /** A page of `count` pings, each with a distinct player id. */
+  function page(count: number, nextCursor: string | null, hasMore: boolean) {
+    return {
+      pings: Array.from({ length: count }, (_, index) => ({
+        playerId: `p${index}`,
+        merges: [],
+      })),
+      next_cursor: nextCursor,
+      has_more: hasMore,
+    }
+  }
+
+  function memoryCache() {
+    const entries = new Map<string, string>()
+    return {
+      entries,
+      read: (key: string) => entries.get(key) ?? null,
+      write: (key: string, body: string) => {
+        entries.set(key, body)
+      },
+    }
+  }
+
+  it('caches full pages and reuses them on the next run', async () => {
+    const cache = memoryCache()
+    const urls: string[] = []
+    const fetchImpl = mockFetch(async (url) => {
+      urls.push(String(url))
+      return String(url).includes('cursor=')
+        ? jsonResponse(page(10, null, false))
+        : jsonResponse(page(500, '500', true))
+    })
+
+    const first = await fetchAllPings({ token: 't', fetchImpl, cache })
+    expect(first).toHaveLength(510)
+    expect(urls).toHaveLength(2)
+    // Only the full page is stored; the tail page will grow.
+    expect(cache.entries.size).toBe(1)
+
+    urls.length = 0
+    const second = await fetchAllPings({ token: 't', fetchImpl, cache })
+    expect(second).toHaveLength(510)
+    // The first page came from the cache, so only the tail is fetched again.
+    expect(urls).toHaveLength(1)
+    expect(urls[0]).toContain('cursor=500')
+  })
+
+  it('does not cache a page that is not full', async () => {
+    const cache = memoryCache()
+    const fetchImpl = mockFetch(async () => jsonResponse(page(10, null, false)))
+
+    await fetchAllPings({ token: 't', fetchImpl, cache })
+    expect(cache.entries.size).toBe(0)
+  })
+
+  it('does not cache the last page even when it is full', async () => {
+    // A full page with `has_more: false` is the tail of the log: it gains pings
+    // later, so caching it would hide them.
+    const cache = memoryCache()
+    const fetchImpl = mockFetch(async () => jsonResponse(page(500, null, false)))
+
+    await fetchAllPings({ token: 't', fetchImpl, cache })
+    expect(cache.entries.size).toBe(0)
+  })
+
+  it('picks up pings appended after a cached run', async () => {
+    const cache = memoryCache()
+    let pages = [page(500, '500', true), page(10, null, false)]
+    const fetchImpl = mockFetch(async (url) => {
+      const cursor = new URL(String(url)).searchParams.get('cursor')
+      return jsonResponse(cursor === null ? must(pages[0]) : must(pages[1]))
+    })
+
+    await fetchAllPings({ token: 't', fetchImpl, cache })
+    // New pings arrive, so the tail page grows.
+    pages = [page(500, '500', true), page(110, null, false)]
+
+    const pings = await fetchAllPings({ token: 't', fetchImpl, cache })
+    expect(pings).toHaveLength(610)
+  })
+
+  it('ignores a corrupt cache entry and refetches the page', async () => {
+    const cache = memoryCache()
+    const fetchImpl = mockFetch(async (url) => {
+      const cursor = new URL(String(url)).searchParams.get('cursor')
+      return jsonResponse(
+        cursor === null ? page(500, '500', true) : page(10, null, false),
+      )
+    })
+
+    await fetchAllPings({ token: 't', fetchImpl, cache })
+    const key = must([...cache.entries.keys()][0])
+    cache.entries.set(key, 'not json')
+
+    const pings = await fetchAllPings({ token: 't', fetchImpl, cache })
+    expect(pings).toHaveLength(510)
+    expect(cache.entries.get(key)).not.toBe('not json')
+  })
+
+  it('keys pages by page size so different limits do not collide', async () => {
+    const cache = memoryCache()
+    const fetchImpl = mockFetch(async (url) => {
+      const parsed = new URL(String(url))
+      const limit = Number(parsed.searchParams.get('limit'))
+      return jsonResponse(
+        parsed.searchParams.get('cursor') === null
+          ? page(limit, 'next', true)
+          : page(1, null, false),
+      )
+    })
+
+    await fetchAllPings({ token: 't', fetchImpl, cache, limit: 2 })
+    await fetchAllPings({ token: 't', fetchImpl, cache, limit: 3 })
+
+    expect(cache.entries.size).toBe(2)
+  })
+
+  it('reports whether each page came from the cache', async () => {
+    const cache = memoryCache()
+    const fetchImpl = mockFetch(async (url) => {
+      const cursor = new URL(String(url)).searchParams.get('cursor')
+      return jsonResponse(
+        cursor === null ? page(500, '500', true) : page(10, null, false),
+      )
+    })
+    const seen: boolean[] = []
+
+    await fetchAllPings({ token: 't', fetchImpl, cache })
+    await fetchAllPings({
+      token: 't',
+      fetchImpl,
+      cache,
+      onPage: ({ cached }) => seen.push(cached),
+    })
+
+    // The full page is replayed from the cache; the tail is fetched again.
+    expect(seen).toEqual([true, false])
+  })
+})
+
 describe('renderDashboard', () => {
   const analysis = analyze({
     pings: [
@@ -707,13 +981,53 @@ describe('renderDashboard', () => {
     expect(html).toContain('a1')
   })
 
-  it('renders the almost-completion bar and legend', () => {
-    expect(html).toContain('bar-fill-almost')
-    expect(html).toContain('almost completed')
+  it('renders the category difficulty diagram', () => {
+    expect(html).toContain('median solve time')
+    expect(html).toContain('Median solve')
+    expect(html).toContain('Full category table')
   })
 
-  it('renders the config versions section', () => {
+  it('plots the backend medians on the category difficulty diagram', () => {
+    const withMedians = analyze({
+      pings: [ping({ playerId: 'p1', merges: [['a1', 'a2', 'a3']] })],
+      categories,
+      generatedAt: '2026-02-01T00:00:00Z',
+      medians: {
+        a: { medianMerges: 12, completedPlayers: 2, sampleSize: 3 },
+        b: { medianMerges: 30, completedPlayers: 1, sampleSize: 3 },
+      },
+    })
+    const output = renderDashboard(withMedians)
+
+    expect(output).toContain('median merge attempts to complete the category')
+    expect(output).toContain('Alpha')
+    expect(output).toContain('Beta')
+    expect(output).toContain('12')
+    expect(output).toContain('30')
+  })
+
+  it('renders the word difficulty diagrams and a single word table', () => {
+    expect(html).toContain('Easiest words')
+    expect(html).toContain('Hardest words')
+    expect(html).toContain('class="diagram"')
+    expect(html).toContain('All 6 words')
+    expect(html).not.toContain('Show table')
+  })
+
+  it('renders the composite difficulty column and low-sample note', () => {
+    expect(html).toContain('Difficulty')
+    expect(html).toContain('difficulty score')
+    expect(html).toContain('engaged players are marked')
+  })
+
+  it('renders the config versions section last', () => {
     expect(html).toContain('Config versions')
+    expect(html.indexOf('Config versions')).toBeGreaterThan(
+      html.indexOf('<h2>Players</h2>'),
+    )
+    expect(html.indexOf('Config versions')).toBeLessThan(
+      html.indexOf('<h2>Methodology</h2>'),
+    )
   })
 
   it('renders the feature usage section', () => {
@@ -735,7 +1049,7 @@ describe('renderDashboard', () => {
     expect(output).toContain('Foo')
   })
 
-  it('renders the mistake, confusion, and left-out word sections', () => {
+  it('renders the category confusion and left-out word sections', () => {
     const withMistakes = analyze({
       pings: [
         ping({
@@ -744,8 +1058,8 @@ describe('renderDashboard', () => {
           merges: [['a1', 'a2']],
           recentMistakes: [
             {
-              draggedCategory: 'Alpha',
-              targetCategory: 'Beta',
+              draggedCategory: 'a',
+              targetCategory: 'b',
               draggedWords: ['a1'],
               targetWords: ['b1'],
             },
@@ -756,12 +1070,85 @@ describe('renderDashboard', () => {
       generatedAt: '2026-02-01T00:00:00Z',
     })
     const output = renderDashboard(withMistakes)
-    expect(output).toContain('Mistakes')
-    expect(output).toContain('Category A')
-    expect(output).toContain('Most confused categories')
-    expect(output).toContain('Most confusing words')
+    expect(output).toContain('Category confusion')
+    // A single player is below the threshold, so no arrow is drawn.
+    expect(output).toContain('No two categories were confused by 5 or more players.')
     // Alpha is one word short, so a3 is the left-out word.
     expect(output).toContain('Last word left')
+  })
+
+  it('draws an arrow from each category to its most confused partner', () => {
+    const confused = analyze({
+      pings: [
+        ...['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((playerId) =>
+          ping({
+            playerId,
+            reportsMistakes: true,
+            recentMistakes: [
+              {
+                draggedCategory: 'a',
+                targetCategory: 'b',
+                draggedWords: ['a1'],
+                targetWords: ['b1'],
+              },
+            ],
+          }),
+        ),
+        ping({
+          playerId: 'p7',
+          reportsMistakes: true,
+          recentMistakes: [
+            {
+              draggedCategory: 'a',
+              targetCategory: 'c',
+              draggedWords: ['a1'],
+              targetWords: ['c1'],
+            },
+          ],
+        }),
+      ],
+      categories: [
+        { id: 'a', name: 'Alpha', enabled: true, items: ['a1', 'a2'] },
+        { id: 'b', name: 'Beta', enabled: true, items: ['b1', 'b2'] },
+        { id: 'c', name: 'Gamma', enabled: true, items: ['c1', 'c2'] },
+      ],
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const output = renderDashboard(confused)
+    // Alpha is confused with Beta by six players and Gamma by one, so Beta is
+    // its top partner and the only arrow drawn.
+    expect(output).toContain('Alpha → Beta')
+    expect(output).not.toContain('Alpha → Gamma')
+    // Beta's own top partner is Alpha, so the pair is reciprocal.
+    expect(output).toContain('Beta → Alpha')
+    expect(output).toContain('confusion-node')
+  })
+
+  it('omits confusion arrows below the player threshold', () => {
+    const confused = analyze({
+      pings: ['p1', 'p2', 'p3', 'p4'].map((playerId) =>
+        ping({
+          playerId,
+          reportsMistakes: true,
+          recentMistakes: [
+            {
+              draggedCategory: 'a',
+              targetCategory: 'b',
+              draggedWords: ['a1'],
+              targetWords: ['b1'],
+            },
+          ],
+        }),
+      ),
+      categories: [
+        { id: 'a', name: 'Alpha', enabled: true, items: ['a1', 'a2'] },
+        { id: 'b', name: 'Beta', enabled: true, items: ['b1', 'b2'] },
+      ],
+      generatedAt: '2026-02-01T00:00:00Z',
+    })
+    const output = renderDashboard(confused)
+    expect(output).toContain('No two categories were confused by 5 or more players.')
+    expect(output).not.toContain('Alpha → Beta')
   })
 
   it('escapes HTML in user content', () => {

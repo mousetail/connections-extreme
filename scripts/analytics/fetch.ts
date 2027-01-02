@@ -11,13 +11,30 @@ import type { Ping } from './types.ts'
 
 const MAX_LIMIT = 500
 
+/**
+ * A store for complete ping pages, so repeated runs do not refetch them.
+ *
+ * Pages are identified by the request that produced them (base URL, page size,
+ * and cursor). Only pages that are full *and* followed by more are stored: the
+ * last page is the tail of the log, so it grows as new pings arrive and caching
+ * it would hide them.
+ */
+export interface PageCache {
+  /** The stored page body for `key`, or `null` when it is absent or unreadable. */
+  read(key: string): string | null
+  /** Store the page body for `key`. Best effort: failures are ignored. */
+  write(key: string, body: string): void
+}
+
 export interface FetchPingsOptions {
   token: string
   baseUrl?: string
   fetchImpl?: typeof fetch
   /** Page size, clamped to 1–500. Defaults to 500. */
   limit?: number
-  onPage?: (info: { received: number }) => void
+  onPage?: (info: { received: number; cached: boolean }) => void
+  /** Cache for complete pages. Omit to always fetch. */
+  cache?: PageCache
 }
 
 interface StatsPage {
@@ -134,35 +151,54 @@ function parsePage(data: unknown): StatsPage {
 /**
  * Fetch every gameplay ping from the analytics backend, following the cursor
  * until `has_more` is false.
+ *
+ * When a `cache` is given, complete pages are read from it instead of being
+ * fetched again, so a repeated run only downloads the pages that changed.
  */
 export async function fetchAllPings(options: FetchPingsOptions): Promise<Ping[]> {
   const baseUrl = (options.baseUrl ?? PRODUCTION_BASE_URL).replace(/\/+$/, '')
   const fetchImpl = options.fetchImpl ?? fetch
   const limit = Math.min(Math.max(Math.trunc(options.limit ?? MAX_LIMIT), 1), MAX_LIMIT)
+  const cache = options.cache
 
   const pings: RawPing[] = []
   let cursor: string | null = null
 
   for (;;) {
-    const url = new URL(`${baseUrl}${ANALYTICS_PATH}`)
-    url.searchParams.set('limit', String(limit))
-    if (cursor !== null) url.searchParams.set('cursor', cursor)
+    const key = cacheKey(baseUrl, limit, cursor)
+    let page = readCachedPage(cache, key, limit)
+    const cached = page !== null
 
-    const response = await fetchImpl(url.toString(), {
-      headers: { Authorization: `Bearer ${options.token}` },
-    })
+    if (page === null) {
+      const url = new URL(`${baseUrl}${ANALYTICS_PATH}`)
+      url.searchParams.set('limit', String(limit))
+      if (cursor !== null) url.searchParams.set('cursor', cursor)
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      const detail = body.trim() === '' ? '' : `: ${body.trim()}`
-      throw new Error(
-        `Request to ${url.pathname} failed (${response.status} ${response.statusText})${detail}`,
-      )
+      const response = await fetchImpl(url.toString(), {
+        headers: { Authorization: `Bearer ${options.token}` },
+      })
+
+      if (!response.ok) {
+        const body = await response.text().catch(() => '')
+        const detail = body.trim() === '' ? '' : `: ${body.trim()}`
+        throw new Error(
+          `Request to ${url.pathname} failed (${response.status} ${response.statusText})${detail}`,
+        )
+      }
+
+      const text = await response.text()
+      const body: unknown = JSON.parse(text)
+      page = parsePage(body)
+      // Only a full page that is followed by more is immutable. A full page with
+      // `has_more: false` is the tail of the log: it gains pings later, so
+      // caching it would hide them.
+      if (cache !== undefined && page.pings.length === limit && page.hasMore) {
+        cache.write(key, text)
+      }
     }
 
-    const page = parsePage(await response.json())
     pings.push(...page.pings)
-    options.onPage?.({ received: pings.length })
+    options.onPage?.({ received: pings.length, cached })
 
     if (!page.hasMore) break
     if (page.nextCursor === null || page.nextCursor === cursor) break
@@ -170,4 +206,31 @@ export async function fetchAllPings(options: FetchPingsOptions): Promise<Ping[]>
   }
 
   return decompressPings(pings)
+}
+
+/** The cache key for a page: the request that produced it. */
+function cacheKey(baseUrl: string, limit: number, cursor: string | null): string {
+  return `${baseUrl}\u0000${limit}\u0000${cursor ?? ''}`
+}
+
+/**
+ * A cached page, or `null` when it is absent, corrupt, or not a full page that
+ * is followed by more.
+ */
+function readCachedPage(
+  cache: PageCache | undefined,
+  key: string,
+  limit: number,
+): StatsPage | null {
+  if (cache === undefined) return null
+
+  const text = cache.read(key)
+  if (text === null) return null
+
+  try {
+    const page = parsePage(JSON.parse(text))
+    return page.pings.length === limit && page.hasMore ? page : null
+  } catch {
+    return null
+  }
 }

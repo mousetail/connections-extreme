@@ -1,3 +1,4 @@
+import type { CategoryMedian } from '../../src/analytics/categoryMedians.ts'
 import type { MistakePair } from '../../src/analytics/types.ts'
 import type { MergeNode } from '../../src/game/types.ts'
 
@@ -156,6 +157,12 @@ export interface CategoryStat {
   mistakeDenominator: number
   /** `mistakePlayers / mistakeDenominator`. */
   mistakeRate: number
+  /**
+   * Median solve time reported by the backend's
+   * `GET /20x20-stats/category-medians` endpoint, or `null` when the endpoint
+   * was unavailable or nobody has completed the category.
+   */
+  solveTime: CategoryMedian | null
 }
 
 export interface WordStat {
@@ -190,6 +197,23 @@ export interface WordStat {
   leftOutCount: number
   /** `leftOutCount / players`. */
   leftOutRate: number
+  /**
+   * Composite difficulty score: the sum of three category-standardized,
+   * sample-shrunk signals — left-out rate, mistake rate, and the inverse merge
+   * rate. Higher is harder. Each signal is z-scored within the word's category,
+   * so a word is judged against its own category's peers and the category's
+   * overall difficulty cancels out, then shrunk toward the category mean by
+   * sample size, so a word seen by few players cannot top the ranking on noise.
+   * `0` when the word has no data or its category has no spread to compare
+   * against.
+   */
+  difficulty: number
+  /**
+   * Whether the word has fewer than the minimum engaged players for its
+   * difficulty score to be reliable. Low-sample words still carry a score but
+   * rank after the reliable ones.
+   */
+  lowSample: boolean
 }
 
 export interface PairStat {

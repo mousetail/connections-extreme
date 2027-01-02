@@ -1,14 +1,14 @@
 import { REQUIRED_ITEMS_PER_CATEGORY } from '../../src/data/validate.ts'
-import type { Analysis, PairStat, WordStat } from './types.ts'
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
+import type { CategoryMedian } from '../../src/analytics/categoryMedians.ts'
+import { DIFFICULTY_PRIOR_STRENGTH, MIN_DIFFICULTY_SAMPLE } from './analyze.ts'
+import {
+  MIN_CONFUSION_PLAYERS,
+  renderConfusionDiagram,
+  type ConfusionEdge,
+} from './confusionDiagram.ts'
+import { DIAGRAM_FONT_SIZE, renderLineDiagram } from './diagram.ts'
+import { escapeHtml } from './html.ts'
+import type { Analysis, CategoryStat, PairStat, WordStat } from './types.ts'
 
 function percent(value: number, digits = 1): string {
   return `${(value * 100).toFixed(digits)}%`
@@ -64,36 +64,6 @@ function table(columns: readonly Column[], rows: readonly (readonly Cell[])[]): 
 ${body}
   </tbody>
 </table>`
-}
-
-function clampPercent(ratio: number): number {
-  return Math.max(0, Math.min(1, ratio)) * 100
-}
-
-function barRow(
-  label: string,
-  completedRatio: number,
-  almostRatio: number,
-  valueLabel: string,
-): string {
-  return `<div class="bar-row">
-  <span class="bar-label" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
-  <span class="bar-track">
-    <span class="bar-fill bar-fill-almost" style="width:${clampPercent(almostRatio).toFixed(2)}%"></span>
-    <span class="bar-fill bar-fill-done" style="width:${clampPercent(completedRatio).toFixed(2)}%"></span>
-  </span>
-  <span class="bar-value">${escapeHtml(valueLabel)}</span>
-</div>`
-}
-
-function singleBarRow(label: string, ratio: number, valueLabel: string): string {
-  return `<div class="bar-row">
-  <span class="bar-label" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
-  <span class="bar-track">
-    <span class="bar-fill bar-fill-done" style="width:${clampPercent(ratio).toFixed(2)}%"></span>
-  </span>
-  <span class="bar-value">${escapeHtml(valueLabel)}</span>
-</div>`
 }
 
 function card(label: string, value: string, hint?: string): string {
@@ -199,49 +169,33 @@ function renderCategories(analysis: Analysis): string {
     return `<section><h2>Category difficulty</h2><p class="empty">No categories configured.</p></section>`
   }
 
-  const maxRate = Math.max(
-    ...categories.map((category) => Math.max(category.completionRate, category.almostRate)),
-    0.0001,
+  const solved = categories.filter(
+    (category): category is CategoryStat & { solveTime: CategoryMedian } =>
+      category.solveTime !== null,
   )
-  const bars = categories
-    .map((category) =>
-      barRow(
-        category.name,
-        category.completionRate / maxRate,
-        category.almostRate / maxRate,
-        `${percent(category.completionRate)} · ${percent(category.almostRate)}`,
-      ),
-    )
-    .join('\n')
-
-  // Rank by raw player count first so a 1-of-1 sample does not outrank a
-  // category several players confused.
-  const confused = [...categories]
-    .filter((category) => category.mistakePlayers > 0)
-    .sort(
-      (a, b) =>
-        b.mistakePlayers - a.mistakePlayers ||
-        b.mistakeRate - a.mistakeRate ||
-        a.name.localeCompare(b.name),
-    )
-  const maxMistakeRate = Math.max(
-    ...confused.map((category) => category.mistakeRate),
-    0.0001,
-  )
-  const mistakeBars = confused
-    .map((category) =>
-      singleBarRow(
-        category.name,
-        category.mistakeRate / maxMistakeRate,
-        `${percent(category.mistakeRate)} · ${integer(category.mistakePlayers)}/${integer(category.mistakeDenominator)}`,
-      ),
-    )
-    .join('\n')
+  const diagram =
+    solved.length === 0
+      ? `<p class="empty">No median solve times are available yet, so there is no difficulty graph to show.</p>`
+      : renderLineDiagram(
+          solved.map((category) => ({
+            value: category.solveTime.medianMerges,
+            label: category.name,
+            note: integer(category.solveTime.medianMerges),
+            title: `${category.name}: median ${integer(category.solveTime.medianMerges)} merge attempts · ${integer(category.solveTime.completedPlayers)} of ${integer(category.solveTime.sampleSize)} players completed it`,
+          })),
+          {
+            min: 0,
+            caption: 'median merge attempts to complete the category',
+            description: 'Median merge attempts to complete each category',
+          },
+        )
 
   const rows = categories.map((category) => [
     escapeHtml(category.name),
     escapeHtml(category.id),
     integer(category.totalItems),
+    category.solveTime === null ? '—' : integer(category.solveTime.medianMerges),
+    category.solveTime === null ? '—' : integer(category.solveTime.completedPlayers),
     integer(category.players),
     integer(category.mergedPlayers),
     integer(category.completions),
@@ -261,36 +215,18 @@ function renderCategories(analysis: Analysis): string {
   return `<section>
   <h2>Category difficulty</h2>
   <p class="note">
-    Board statistics are <strong>per player</strong>, using each player's latest board, so a
-    player who pings many times does not dominate. A category is only counted for a player who
-    <em>engaged</em> with it: they merged at least one of its words, or made a rejected merge
-    involving it. A category is <em>completed</em> when all of its words sit in a single group,
-    or when a full group of ${integer(REQUIRED_ITEMS_PER_CATEGORY)} words is overwhelmingly
-    that category (so a solve survives words being renamed or replaced). A category is
-    <em>almost completed</em> when it is completed or reached one word short of the current
-    config. Completion and almost rates are over players who merged at least one of its words;
-    the merge rate is over all engaged players. Bars are scaled to the highest value in either
-    column; the solid bar is the completion rate and the striped bar behind it is the
-    almost-completion rate, which breaks ties when few players finish a category outright. The
-    number after the bar is <span class="muted">completed · almost</span>.
+    Difficulty is the <strong>median solve time</strong> reported by the backend's aggregate
+    category-medians endpoint: the number of merge attempts a player needed to complete the
+    category, where every successful merge and every rejected merge (a mistake) counts as one.
+    Each player contributes their most recent completion per category, and players who never
+    completed any category are ranked after every completer, so a category only a few players
+    finished does not look easy. The median is always the value of a real player. A category is
+    <em>completed</em> when all of its words sit in a single group, or when a full group of
+    ${integer(REQUIRED_ITEMS_PER_CATEGORY)} words is overwhelmingly that category (so a solve
+    survives words being renamed or replaced). The number after each label is the median merge
+    attempts.
   </p>
-  <div class="legend">
-    <span class="legend-item"><span class="legend-swatch legend-swatch-done"></span> completed</span>
-    <span class="legend-item"><span class="legend-swatch legend-swatch-almost"></span> almost completed</span>
-  </div>
-  <div class="bars">${bars}</div>
-  ${
-    confused.length === 0
-      ? ''
-      : `<h3>Most confused categories</h3>
-  <p class="note">
-    Categories players tried to merge with another category, ranked by how many players confused
-    them and then by the share of mistake-reporting players who engaged with them. Only newer
-    clients report individual mistakes, so the denominator is the players whose client reports
-    them. The number after the bar is <span class="muted">rate · players/reporters</span>.
-  </p>
-  <div class="bars">${mistakeBars}</div>`
-  }
+  ${diagram}
   <details>
     <summary>Full category table</summary>
     ${table(
@@ -298,6 +234,8 @@ function renderCategories(analysis: Analysis): string {
         { label: 'Category' },
         { label: 'Id' },
         { label: 'Items', numeric: true },
+        { label: 'Median solve', numeric: true },
+        { label: 'Solved ever', numeric: true },
         { label: 'Players', numeric: true },
         { label: 'Merged', numeric: true },
         { label: 'Completions', numeric: true },
@@ -316,10 +254,11 @@ function renderCategories(analysis: Analysis): string {
 </section>`
 }
 
-function wordRow(word: WordStat): string[] {
+function wordRow(word: WordStat): Cell[] {
   return [
     escapeHtml(word.text),
     escapeHtml(word.categoryId),
+    difficultyCell(word),
     integer(word.players),
     integer(word.mergeCount),
     percent(word.mergeRate),
@@ -333,9 +272,21 @@ function wordRow(word: WordStat): string[] {
   ]
 }
 
+/** A word's difficulty score, muted when it rests on too few engaged players. */
+function difficultyCell(word: WordStat): Cell {
+  if (word.players === 0) return '—'
+  const value = number(word.difficulty, 2)
+  if (!word.lowSample) return value
+  return {
+    html: `<span class="muted" title="Fewer than ${integer(MIN_DIFFICULTY_SAMPLE)} engaged players">${value}</span>`,
+    sort: value,
+  }
+}
+
 const WORD_COLUMNS: Column[] = [
   { label: 'Word' },
   { label: 'Category' },
+  { label: 'Difficulty', numeric: true },
   { label: 'Players', numeric: true },
   { label: 'Merged in', numeric: true },
   { label: 'Merge rate', numeric: true },
@@ -348,30 +299,10 @@ const WORD_COLUMNS: Column[] = [
   { label: 'Left out', numeric: true },
 ]
 
-function confusionRow(word: WordStat): string[] {
+function leftOutRow(word: WordStat, categoryName: string): string[] {
   return [
+    escapeHtml(categoryName),
     escapeHtml(word.text),
-    escapeHtml(word.categoryId),
-    integer(word.players),
-    integer(word.mistakePlayers),
-    integer(word.mistakeDenominator),
-    percent(word.mistakeRate),
-  ]
-}
-
-const CONFUSION_COLUMNS: Column[] = [
-  { label: 'Word' },
-  { label: 'Category' },
-  { label: 'Players', numeric: true },
-  { label: 'Mistake players', numeric: true },
-  { label: 'Mistake reporters', numeric: true },
-  { label: 'Mistake rate', numeric: true },
-]
-
-function leftOutRow(word: WordStat): string[] {
-  return [
-    escapeHtml(word.text),
-    escapeHtml(word.categoryId),
     integer(word.players),
     integer(word.leftOutCount),
     percent(word.leftOutRate),
@@ -379,8 +310,8 @@ function leftOutRow(word: WordStat): string[] {
 }
 
 const LEFT_OUT_COLUMNS: Column[] = [
-  { label: 'Word' },
   { label: 'Category' },
+  { label: 'Last word' },
   { label: 'Players', numeric: true },
   { label: 'Left out', numeric: true },
   { label: 'Left out rate', numeric: true },
@@ -392,84 +323,126 @@ function renderWords(analysis: Analysis): string {
     return `<section><h2>Word difficulty</h2><p class="empty">No words configured.</p></section>`
   }
 
-  const easiest = words.slice(0, 15)
+  // Words no player engaged with carry no difficulty signal; keep them out of
+  // the rankings. Reliable words (enough engaged players) rank ahead of
+  // low-sample ones, so a word seen by only a handful of players cannot top a
+  // list on noise.
+  const scored = words.filter((word) => word.players > 0)
   const merged = words.filter((word) => word.mergeCount > 0)
+
+  const easiest = [...scored]
+    .sort(
+      (a, b) =>
+        Number(a.lowSample) - Number(b.lowSample) ||
+        a.difficulty - b.difficulty ||
+        b.mergeRate - a.mergeRate ||
+        a.text.localeCompare(b.text),
+    )
+    .slice(0, 15)
+
   const hardest = [...merged]
     .sort(
       (a, b) =>
-        a.avgGroupSize - b.avgGroupSize ||
+        Number(a.lowSample) - Number(b.lowSample) ||
+        b.difficulty - a.difficulty ||
         b.leftOutCount - a.leftOutCount ||
-        b.mistakeRate - a.mistakeRate ||
-        a.text.localeCompare(b.text),
-    )
-    .slice(0, 15)
-
-  const confusing = [...words]
-    .filter((word) => word.mistakePlayers > 0)
-    .sort(
-      (a, b) =>
-        b.mistakePlayers - a.mistakePlayers ||
-        b.mistakeRate - a.mistakeRate ||
-        a.text.localeCompare(b.text),
-    )
-    .slice(0, 15)
-
-  const leftOut = [...words]
-    .filter((word) => word.leftOutCount > 0)
-    .sort(
-      (a, b) =>
-        b.leftOutCount - a.leftOutCount ||
-        b.leftOutRate - a.leftOutRate ||
         a.text.localeCompare(b.text),
     )
     .slice(0, 15)
 
   const neverMerged = words.length - merged.length
 
+  const easiestDiagram = renderLineDiagram(
+    easiest.map((word) => ({
+      value: word.difficulty,
+      label: word.text,
+      note: number(word.difficulty, 2),
+      title: `${word.text} (${word.categoryId}): difficulty ${number(word.difficulty, 2)}`,
+    })),
+    {
+      caption: 'difficulty score (lower is easier)',
+      description: 'Easiest words by difficulty score',
+    },
+  )
+  const hardestDiagram = renderLineDiagram(
+    hardest.map((word) => ({
+      value: word.difficulty,
+      label: word.text,
+      note: number(word.difficulty, 2),
+      title: `${word.text} (${word.categoryId}): difficulty ${number(word.difficulty, 2)}`,
+    })),
+    {
+      caption: 'difficulty score (higher is harder)',
+      description: 'Hardest words by difficulty score',
+    },
+  )
+
   return `<section>
   <h2>Word difficulty</h2>
   <p class="note">
-    Board statistics are <strong>per player</strong>, using each player's latest board. A word is
-    only counted for a player who merged at least one word of its category, or confused that
-    specific word, so a player who gave up before touching a category does not drag its words
-    down. "Avg group size" counts an unmerged word as size 1, so a word that is easy to place
-    climbs toward 20. ${integer(neverMerged)} of ${integer(words.length)} words were never merged
-    by any player.
+    Per player, using each player's latest board. Difficulty is
+    <code>z(left-out rate) + z(mistake rate) + z(1 − merge rate)</code>, where each signal is
+    z-scored within its category and shrunk toward the category mean by sample size:
+    <code>z(x) = (x − mean) / std × n / (n + ${integer(DIFFICULTY_PRIOR_STRENGTH)})</code>.
+    Higher is harder. Words with fewer than ${integer(MIN_DIFFICULTY_SAMPLE)} engaged players are marked
+    <span class="muted">like this</span> and rank after the reliable ones.
+    ${integer(neverMerged)} of ${integer(words.length)} words were never merged.
   </p>
-  <div class="split">
-    <div>
-      <h3>Easiest words</h3>
-      ${table(WORD_COLUMNS, easiest.map(wordRow))}
-    </div>
-    <div>
-      <h3>Hardest words <span class="muted">(merged at least once)</span></h3>
-      ${table(WORD_COLUMNS, hardest.map(wordRow))}
-    </div>
-  </div>
-  ${
-    confusing.length === 0
-      ? ''
-      : `<h3>Most confusing words</h3>
-  <p class="note">
-    Words that appeared in a rejected merge, ranked by how many players confused them and then
-    by the share of mistake-reporting players who engaged with their category.
-  </p>
-  ${table(CONFUSION_COLUMNS, confusing.map(confusionRow))}`
-  }
-  ${
-    leftOut.length === 0
-      ? ''
-      : `<h3>Last word left</h3>
-  <p class="note">
-    Words that were the single missing word when a player had all but one of a category's words
-    in one group. This is the most direct signal for the hardest word in a category.
-  </p>
-  ${table(LEFT_OUT_COLUMNS, leftOut.map(leftOutRow))}`
-  }
+  <h3>Easiest words</h3>
+  ${easiestDiagram}
+  <h3>Hardest words <span class="muted">(merged at least once)</span></h3>
+  ${hardestDiagram}
   <details>
     <summary>All ${integer(words.length)} words</summary>
     ${table(WORD_COLUMNS, words.map(wordRow))}
   </details>
+</section>`
+}
+
+function renderLeftOut(analysis: Analysis): string {
+  const words = analysis.words
+
+  // The most-often-left-out word in each category, so the table shows the
+  // stumper per category rather than a flat list.
+  const leftOutByCategory = new Map<string, WordStat>()
+  for (const word of words) {
+    if (word.leftOutCount === 0) continue
+    const current = leftOutByCategory.get(word.categoryId)
+    if (
+      current === undefined ||
+      word.leftOutCount > current.leftOutCount ||
+      (word.leftOutCount === current.leftOutCount &&
+        word.leftOutRate > current.leftOutRate)
+    ) {
+      leftOutByCategory.set(word.categoryId, word)
+    }
+  }
+  const leftOut = [...leftOutByCategory.values()].sort(
+    (a, b) =>
+      b.leftOutCount - a.leftOutCount ||
+      b.leftOutRate - a.leftOutRate ||
+      a.text.localeCompare(b.text),
+  )
+  if (leftOut.length === 0) {
+    return `<section><h2>Last word left</h2><p class="empty">No word was ever left as the single missing word.</p></section>`
+  }
+
+  const categoryNames = new Map(
+    analysis.categories.map((category) => [category.id, category.name]),
+  )
+
+  return `<section>
+  <h2>Last word left</h2>
+  <p class="note">
+    The word most often left as the single missing word when a player had all but one of a
+    category's words in one group, one row per category.
+  </p>
+  ${table(
+    LEFT_OUT_COLUMNS,
+    leftOut.map((word) =>
+      leftOutRow(word, categoryNames.get(word.categoryId) ?? word.categoryId),
+    ),
+  )}
 </section>`
 }
 
@@ -519,7 +492,7 @@ function renderSearches(analysis: Analysis): string {
     return `<section><h2>Search terms</h2><p class="empty">No searches recorded.</p></section>`
   }
 
-  const rows = searches.slice(0, 50).map((search) => [
+  const rows = searches.slice(0, 10).map((search) => [
     escapeHtml(search.term),
     integer(search.players),
     integer(search.occurrences),
@@ -573,35 +546,54 @@ function renderCategoryNames(analysis: Analysis): string {
 </section>`
 }
 
-function renderMistakes(analysis: Analysis): string {
+function renderConfusion(analysis: Analysis): string {
   const mistakes = analysis.mistakes
   if (mistakes.length === 0) {
-    return `<section><h2>Mistakes</h2><p class="empty">No mistakes recorded.</p></section>`
+    return `<section><h2>Category confusion</h2><p class="empty">No mistakes recorded.</p></section>`
   }
 
-  const rows = mistakes.slice(0, 50).map((mistake) => [
-    escapeHtml(mistake.a),
-    escapeHtml(mistake.b),
-    integer(mistake.players),
-    integer(mistake.occurrences),
-  ])
+  // For each category, the single category it is most often confused with. The
+  // stored pairs are unordered, so each pair counts for both of its categories.
+  const best = new Map<string, { other: string; players: number; occurrences: number }>()
+  const consider = (
+    category: string,
+    other: string,
+    players: number,
+    occurrences: number,
+  ): void => {
+    const current = best.get(category)
+    if (
+      current === undefined ||
+      players > current.players ||
+      (players === current.players && occurrences > current.occurrences)
+    ) {
+      best.set(category, { other, players, occurrences })
+    }
+  }
+  for (const mistake of mistakes) {
+    consider(mistake.a, mistake.b, mistake.players, mistake.occurrences)
+    consider(mistake.b, mistake.a, mistake.players, mistake.occurrences)
+  }
+
+  // Only draw an arrow when enough players made the confusion for it to be
+  // meaningful; a category whose strongest confusion is weaker than that is
+  // left out of the graph entirely.
+  const edges: ConfusionEdge[] = [...best.entries()]
+    .filter(([, entry]) => entry.players >= MIN_CONFUSION_PLAYERS)
+    .map(([from, entry]) => ({ from, to: entry.other, players: entry.players }))
+
+  if (edges.length === 0) {
+    return `<section><h2>Category confusion</h2><p class="empty">No two categories were confused by ${integer(MIN_CONFUSION_PLAYERS)} or more players.</p></section>`
+  }
 
   return `<section>
-  <h2>Mistakes</h2>
+  <h2>Category confusion</h2>
   <p class="note">
-    Pairs of categories players tried to merge. The client reports the mistakes it has not yet
-    sent, so each ping carries a window since the player's previous ping. "Players" counts
-    distinct players who made the mistake; "occurrences" counts every time it was reported.
+    Each circle is a category and each arrow points from a category to the category it is most
+    often confused with. Only confusions made by at least ${integer(MIN_CONFUSION_PLAYERS)} players are
+    drawn. Most pairs are reciprocal, so they show an arrow in each direction.
   </p>
-  ${table(
-    [
-      { label: 'Category A' },
-      { label: 'Category B' },
-      { label: 'Players', numeric: true },
-      { label: 'Occurrences', numeric: true },
-    ],
-    rows,
-  )}
+  ${renderConfusionDiagram(edges)}
 </section>`
 }
 
@@ -667,9 +659,24 @@ function renderMethodology(): string {
       replaced since the solve).</li>
     <li>A category is "almost completed" when it is completed or reached one word short of the
       current config.</li>
+    <li>Category difficulty is the <strong>median solve time</strong> from the backend's
+      <code>/20x20-stats/category-medians</code> endpoint, measured in merge attempts: every
+      successful merge and every rejected merge (a mistake) counts as one. The backend records a
+      completion at the first ping whose board shows the category complete, keeps each player's
+      most recent completion per category, and ranks players who never completed any category
+      after every completer, so a category only a few players finished is not reported as easy;
+      the median itself is always the value of a real player.</li>
     <li>"Left out" counts the times a word was the single missing word when a player had all
       but one of a category's words in one group. It is a direct signal for the hardest word in
       a category.</li>
+    <li>Word difficulty is a <strong>composite score</strong>: the sum of three signals — the
+      left-out rate, the mistake rate, and the inverse of the merge rate — each standardized
+      within the word's category and shrunk toward the category mean by sample size. Judging a
+      word against its own category's peers stops a hard category from making all its words look
+      hard, and shrinking by sample size stops a word seen by only a few players from topping the
+      ranking on noise. Higher is harder. Words with fewer than
+      ${integer(MIN_DIFFICULTY_SAMPLE)} engaged players are marked low-sample and rank after the
+      reliable ones.</li>
     <li>Mistake statistics come from the rejected merges newer clients report. "Mistake rate"
       is the share of mistake-reporting players who engaged with the category (or word) and
       confused it. Only players whose client reports mistakes are in the denominator, so older
@@ -731,35 +738,46 @@ h3 { font-size: 15px; margin: 0 0 8px; }
 .card-value { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
 .card-label { font-size: 13px; margin-top: 2px; }
 .card-hint { font-size: 11px; color: var(--muted); margin-top: 2px; }
-.bars { display: grid; gap: 6px; margin-bottom: 16px; }
-.bar-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 240px) 1fr 160px;
-  gap: 10px;
-  align-items: center;
-  font-size: 13px;
+.diagram { display: block; width: 100%; height: auto; margin: 0 0 12px; }
+.diagram-axis { stroke: var(--ink); stroke-width: 1.5; }
+.diagram-tick { stroke: var(--ink); stroke-width: 1; }
+.diagram-tick-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
-.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar-track { border: var(--border); height: 18px; display: block; position: relative; }
-.bar-fill { position: absolute; top: 0; left: 0; height: 100%; }
-.bar-fill-done { background: var(--ink); }
-.bar-fill-almost {
-  background: repeating-linear-gradient(
-    45deg,
-    var(--ink) 0 3px,
-    transparent 3px 6px
-  );
-  opacity: 0.5;
-  border-right: 2px solid var(--ink);
+.diagram-leader { fill: none; stroke: var(--muted); stroke-width: 1; }
+.diagram-dot { fill: var(--ink); stroke: var(--paper); stroke-width: 1.5; }
+.diagram-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: ${DIAGRAM_FONT_SIZE}px;
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
-.bar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.legend { display: flex; gap: 18px; margin: 0 0 12px; font-size: 12px; color: var(--muted); }
-.legend-item { display: inline-flex; align-items: center; gap: 6px; }
-.legend-swatch { width: 22px; height: 12px; border: var(--border); display: inline-block; }
-.legend-swatch-done { background: var(--ink); }
-.legend-swatch-almost {
-  background: repeating-linear-gradient(45deg, var(--ink) 0 3px, transparent 3px 6px);
-  opacity: 0.5;
+.diagram-note { fill: var(--muted); }
+.diagram-caption {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  fill: var(--muted);
+}
+.confusion-edge { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+.confusion-head { fill: var(--ink); }
+.confusion-node { fill: var(--ink); }
+.confusion-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: ${DIAGRAM_FONT_SIZE}px;
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
@@ -836,14 +854,15 @@ export function renderDashboard(analysis: Analysis): string {
   <main class="wrap">
     ${renderOverview(analysis)}
     ${renderFeatureUsage(analysis)}
-    ${renderVersions(analysis)}
     ${renderCategories(analysis)}
     ${renderWords(analysis)}
+    ${renderLeftOut(analysis)}
     ${renderPairs(analysis)}
     ${renderSearches(analysis)}
     ${renderCategoryNames(analysis)}
-    ${renderMistakes(analysis)}
+    ${renderConfusion(analysis)}
     ${renderPlayers(analysis)}
+    ${renderVersions(analysis)}
     ${renderMethodology()}
   </main>
   <script>${SCRIPT}</script>

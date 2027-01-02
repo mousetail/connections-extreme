@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import {
+  CATEGORY_MEDIANS_PATH,
+  fetchCategoryMedians,
+} from '../src/analytics/categoryMedians.ts'
 import { PRODUCTION_BASE_URL } from '../src/analytics/endpoint.ts'
 import { validateCategories } from '../src/data/validate.ts'
 import { analyze } from './analytics/analyze.ts'
 import { fetchAllPings } from './analytics/fetch.ts'
+import { createFilePageCache } from './analytics/pageCache.ts'
 import { renderDashboard } from './analytics/render.ts'
 import { loadCategoriesFile } from './loadCategories.ts'
 
@@ -17,6 +22,8 @@ import { loadCategoriesFile } from './loadCategories.ts'
 const DEFAULT_TOKEN = 'bcc20226-ccf3-44e9-886e-9021eb1781d9'
 const DEFAULT_OUTPUT = 'analytics/dashboard.html'
 const DEFAULT_JSON = 'analytics/analysis.json'
+/** Page cache directory. `analytics/` is gitignored, so the cache is too. */
+const DEFAULT_CACHE_DIR = 'analytics/cache'
 
 interface CliOptions {
   out: string
@@ -24,6 +31,7 @@ interface CliOptions {
   baseUrl: string
   token: string
   limit: number
+  cacheDir: string | null
   help: boolean
 }
 
@@ -34,6 +42,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     baseUrl: PRODUCTION_BASE_URL,
     token: process.env.TWENTY_BY_TWENTY_TOKEN ?? DEFAULT_TOKEN,
     limit: 500,
+    cacheDir: DEFAULT_CACHE_DIR,
     help: false,
   }
 
@@ -62,6 +71,12 @@ function parseArgs(argv: readonly string[]): CliOptions {
       case '--limit':
         options.limit = Number.parseInt(requireValue(argv, ++i, arg), 10)
         break
+      case '--cache-dir':
+        options.cacheDir = requireValue(argv, ++i, arg)
+        break
+      case '--no-cache':
+        options.cacheDir = null
+        break
       default:
         throw new Error(`Unknown argument: ${arg}`)
     }
@@ -79,8 +94,8 @@ function requireValue(argv: readonly string[], index: number, flag: string): str
 function printHelp(): void {
   console.log(`Usage: npm run analytics -- [options]
 
-Fetch 20 by 20 gameplay pings from the analytics backend, analyse them, and
-write a self-contained HTML dashboard.
+Fetch 20 by 20 gameplay pings and the public category medians from the
+analytics backend, analyse them, and write a self-contained HTML dashboard.
 
 Options:
   --out <path>       Dashboard output path (default: ${DEFAULT_OUTPUT})
@@ -89,6 +104,8 @@ Options:
   --base-url <url>   Backend base URL (default: ${PRODUCTION_BASE_URL})
   --token <token>    Bearer token (default: $TWENTY_BY_TWENTY_TOKEN)
   --limit <n>        Page size, 1-500 (default: 500)
+  --cache-dir <path> Page cache directory (default: ${DEFAULT_CACHE_DIR})
+  --no-cache         Do not read or write the page cache
   -h, --help         Show this help
 `)
 }
@@ -120,11 +137,22 @@ async function main(): Promise<void> {
   }
 
   console.log(`Fetching analytics from ${options.baseUrl} ...`)
+  const cache =
+    options.cacheDir === null ? undefined : createFilePageCache(options.cacheDir)
+  let cachedPages = 0
+  let fetchedPages = 0
   const pings = await fetchAllPings({
     token: options.token,
     baseUrl: options.baseUrl,
     limit: options.limit,
-    onPage: ({ received }) => process.stdout.write(`\r  fetched ${received} pings`),
+    cache,
+    onPage: ({ received, cached }) => {
+      if (cached) cachedPages += 1
+      else fetchedPages += 1
+      process.stdout.write(
+        `\r  ${received} pings (${cachedPages} cached, ${fetchedPages} fetched)`,
+      )
+    },
   })
   process.stdout.write('\n')
 
@@ -134,10 +162,24 @@ async function main(): Promise<void> {
     console.log(`Fetched ${pings.length} pings.`)
   }
 
+  // The medians are a public aggregate; the backend computes them from the same
+  // pings, so the dashboard does not re-derive them. A failure is not fatal:
+  // the difficulty graph is simply left out.
+  console.log(`Fetching category medians from ${options.baseUrl} ...`)
+  const medians = await fetchCategoryMedians({
+    endpoint: `${options.baseUrl.replace(/\/+$/, '')}${CATEGORY_MEDIANS_PATH}`,
+  })
+  if (medians === null) {
+    console.warn('Category medians unavailable; the difficulty graph will be empty.')
+  } else {
+    console.log(`Fetched medians for ${Object.keys(medians).length} categories.`)
+  }
+
   const analysis = analyze({
     pings,
     categories: validation.categories,
     generatedAt: new Date().toISOString(),
+    medians,
   })
 
   writeOutput(options.out, renderDashboard(analysis))

@@ -5,9 +5,9 @@ import type { CompressedMergeNode } from './mergeCompression.ts'
  * categories. Recorded so the dashboard can see which categories get confused.
  */
 export interface MistakePair {
-  /** Category name of the dragged bubble. */
+  /** Category id of the dragged bubble. */
   draggedCategory: string
-  /** Category name of the target bubble. */
+  /** Category id of the target bubble. */
   targetCategory: string
   /** Words in the dragged bubble, in merge order. */
   draggedWords: string[]

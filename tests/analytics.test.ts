@@ -25,6 +25,8 @@ import {
 } from '../src/analytics/stats.ts'
 import type { AnalyticsStats } from '../src/analytics/types.ts'
 import { GIT_COMMIT } from '../src/analytics/version.ts'
+import type { CategoryConfig } from '../src/data/schema.ts'
+import { recordCategoryCompletions } from '../src/game/completion.ts'
 import { createGame } from '../src/game/createGame.ts'
 import {
   countLeaves,
@@ -33,9 +35,17 @@ import {
   mergeStructures,
 } from '../src/game/mergeTree.ts'
 import { tryMerge } from '../src/game/merge.ts'
+import { loadGame, saveGame } from '../src/game/persistence.ts'
 import type { GameState } from '../src/game/types.ts'
-import { makeCategory, MemoryStorage, mockFetch, type FetchLike } from './helpers/index.ts'
-import { must } from './support.ts'
+import { checkWin } from '../src/game/win.ts'
+import {
+  bubblesOf,
+  makeCategory,
+  MemoryStorage,
+  mockFetch,
+  type FetchLike,
+} from './helpers/index.ts'
+import { must, pair } from './support.ts'
 
 function makeState(items: string[]): GameState {
   return createGame({ categories: [makeCategory(items)], seed: 1, now: 0 })
@@ -600,6 +610,62 @@ describe('createAnalytics', () => {
     })
     loud.recordMerge(1, 1)
     expect(always).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('createAnalytics after a configuration change', () => {
+  const before: CategoryConfig[] = [
+    { id: 'travel', name: 'Travel', enabled: true, items: ['Permit', 'Visa'] },
+  ]
+  const after: CategoryConfig[] = [
+    {
+      id: 'travel',
+      name: 'Travel',
+      enabled: true,
+      items: ['Permit', 'Visa', 'Passport'],
+    },
+  ]
+
+  /** A won game saved before `Passport` was added to the configuration. */
+  function savedWonGame(): MemoryStorage {
+    const state = createGame({ categories: before, seed: 1, now: 0 })
+    const [permit, visa] = pair(bubblesOf(state, 'travel'))
+    merge(state, permit.id, visa.id)
+    recordCategoryCompletions(state)
+    checkWin(state)
+
+    const storage = new MemoryStorage()
+    saveGame(state, storage)
+    return storage
+  }
+
+  it('pings when the new items complete a category again', () => {
+    const state = loadGame(after, savedWonGame())
+    expect(state).not.toBeNull()
+    if (state === null) return
+
+    const [group, added] = pair(bubblesOf(state, 'travel'))
+
+    // A word merged into a group would normally only ping one time in four, so
+    // a random value above the threshold proves the completion forced the ping.
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null))
+    const analytics = createAnalytics({
+      state,
+      storage: new MemoryStorage(),
+      playerStorage: new MemoryStorage(),
+      random: () => 0.99,
+      fetchImpl: mockFetch(fetchMock),
+      endpoint: 'https://example.test/20x20-stats',
+    })
+
+    const aWords = group.wordIds.length
+    const bWords = added.wordIds.length
+    merge(state, group.id, added.id)
+    const completed = recordCategoryCompletions(state)
+    analytics.recordMerge(aWords, bWords, completed.length > 0)
+
+    expect(completed).toEqual(['travel'])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
 

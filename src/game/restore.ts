@@ -1,6 +1,7 @@
 import type { CategoryConfig } from '../data/schema.ts'
 import { normalizeItem } from '../data/validate.ts'
 import { isRecord } from '../util/guards.ts'
+import { pruneStaleCompletions } from './completion.ts'
 import {
   BASE_BUBBLE_RADIUS,
   INITIAL_SPACING_FACTOR,
@@ -13,6 +14,7 @@ import {
   structureFromWordIds,
   structureLeaves,
 } from './mergeTree.ts'
+import { getProgress } from './progress.ts'
 import type { Bubble, Category, GameState, MergeNode, Word } from './types.ts'
 
 /** Versions this build can read. Version 1 stored word ids; version 2 stores text. */
@@ -72,7 +74,7 @@ export function restoreGame(
   placeNewBubbles(added, bubbles)
   bubbles.push(...added)
 
-  return {
+  const state: GameState = {
     bubbles,
     words,
     mistakes: parsed.mistakes,
@@ -83,6 +85,17 @@ export function restoreGame(
       parsed.categoryCompletionMerges,
     ),
   }
+
+  // New words can break a completed category apart again. Forget the
+  // completions they invalidated so finishing those categories a second time is
+  // recorded (and pinged) as a new completion, and drop a won save back to
+  // playing so the win screen appears again once the new words are finished.
+  pruneStaleCompletions(state)
+  if (state.status === 'won' && !getProgress(state).complete) {
+    state.status = 'playing'
+  }
+
+  return state
 }
 
 /**

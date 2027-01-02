@@ -118,7 +118,11 @@ discarded:
 
 - items are matched by text, so reordering a category is harmless;
 - removed or renamed items drop out of their groups;
-- new items appear as fresh single bubbles.
+- new items appear as fresh single bubbles;
+- a won save whose board is no longer complete drops back to playing, so
+  finishing the new items wins (and shows the win screen) again;
+- the completions the new items invalidated are forgotten, so those categories
+  are timed and reported again when they are finished a second time.
 
 Renamed items are deliberately not mapped onto their replacement: the new item
 may be a completely different thing, so the player should solve it themselves.
@@ -189,9 +193,11 @@ base with `mergeBaseCursor` (the cursor the backend stored that ping at), so the
 dashboard decompresses each ping against the exact ping it names — two tabs
 sharing a player id cannot corrupt the board.
 
-A ping is sent when two groups merge (always) or when any other merge happens
-(one time in four). The per-game counters are stored under `20by20.analytics`
-and reset when a new game starts; the player id is kept.
+A ping is sent when two groups merge (always), when a merge completes a
+category (always, so the backend can infer when each category was finished), or
+when any other merge happens (one time in four). The per-game counters are
+stored under `20by20.analytics` and reset when a new game starts; the player id
+is kept.
 
 The endpoint is implemented and confirmed. The backend caps each recent search
 at 200 UTF-8 bytes, so the client truncates longer queries before storing them.

@@ -75,9 +75,10 @@ export interface GameState {
   startedAt: number
   /**
    * Total merge attempts (successful merges plus mistakes) made when each
-   * category was first completed, keyed by category id. Categories that
+   * category was last completed, keyed by category id. Categories that
    * completed before this field existed, or that are still incomplete, are
-   * absent.
+   * absent. A category that new words split apart again loses its entry, so
+   * finishing it a second time records a fresh completion.
    */
   categoryCompletionMerges: Record<string, number>
 }

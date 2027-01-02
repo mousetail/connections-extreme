@@ -15,13 +15,40 @@ export function totalMergeCount(state: GameState): number {
 }
 
 /**
+ * Forget recorded completions for categories that are no longer complete.
+ *
+ * Adding words to the configuration can break a completed category apart
+ * again. Its recorded completion then describes a board that no longer exists,
+ * so it is dropped: finishing the category a second time counts as a new
+ * completion, which keeps the win screen timeline honest and guarantees the
+ * analytics ping that reports it. Returns the ids that were forgotten.
+ */
+export function pruneStaleCompletions(state: GameState): string[] {
+  const completed = completedCategoryIds(state)
+  const forgotten: string[] = []
+
+  for (const categoryId of Object.keys(state.categoryCompletionMerges)) {
+    if (completed.has(categoryId)) continue
+    delete state.categoryCompletionMerges[categoryId]
+    forgotten.push(categoryId)
+  }
+
+  return forgotten
+}
+
+/**
  * Record the merge count for every category that is complete but has no
  * recorded completion time yet.
  *
  * Call after each successful merge so the first moment a category becomes
- * complete is captured. Returns the ids that were recorded by this call.
+ * complete is captured. Completions that the board has since invalidated are
+ * forgotten first, so a category that was split apart by new words is recorded
+ * again when it is finished a second time. Returns the ids that were recorded
+ * by this call.
  */
 export function recordCategoryCompletions(state: GameState): string[] {
+  pruneStaleCompletions(state)
+
   const merges = totalMergeCount(state)
   const completed = completedCategoryIds(state)
   const recorded: string[] = []

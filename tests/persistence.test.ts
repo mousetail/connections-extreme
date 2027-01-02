@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { CategoryConfig } from '../src/data/schema.ts'
+import { recordCategoryCompletions } from '../src/game/completion.ts'
 import { BASE_BUBBLE_RADIUS } from '../src/game/constants.ts'
 import { createGame } from '../src/game/createGame.ts'
 import { tryMerge } from '../src/game/merge.ts'
@@ -11,6 +13,8 @@ import {
   saveGame,
   type SaveStorage,
 } from '../src/game/persistence.ts'
+import type { GameState } from '../src/game/types.ts'
+import { checkWin } from '../src/game/win.ts'
 import { PhysicsWorld } from '../src/physics/world.ts'
 import {
   bubblesOf,
@@ -29,6 +33,21 @@ function textsOf(
   return bubble.wordIds.map((wordId) => state.words.get(wordId)?.text ?? wordId)
 }
 
+/** A won game: every category merged into a single bubble. */
+function wonGame(categories: CategoryConfig[]): GameState {
+  const state = createGame({ categories, seed: 1 })
+
+  for (const category of state.enabledCategories) {
+    const [target, ...rest] = bubblesOf(state, category.id)
+    if (target === undefined) continue
+    for (const other of rest) tryMerge(state, target.id, other.id)
+    recordCategoryCompletions(state)
+  }
+
+  checkWin(state)
+  return state
+}
+
 describe('saveGame / loadGame', () => {
   it('round-trips bubbles, labels, colours, mistakes, and status', () => {
     const categories = makeCategories(2, 2)
@@ -37,6 +56,11 @@ describe('saveGame / loadGame', () => {
 
     const merged = tryMerge(state, first.id, second.id)
     if (merged.kind !== 'merged') throw new Error('expected a merge')
+
+    // Complete the other category too, so `won` is consistent with the board
+    // and survives the restore.
+    const [otherFirst, otherSecond] = pair(bubblesOf(state, 'category-1'))
+    tryMerge(state, otherFirst.id, otherSecond.id)
 
     merged.bubble.label = 'My group'
     merged.bubble.hue = 210
@@ -174,6 +198,49 @@ describe('saveGame / loadGame', () => {
       restored?.bubbles.every((bubble) => bubble.wordIds.length === 1),
     ).toBe(true)
     expect(restored?.bubbles.every((bubble) => bubble.label === null)).toBe(true)
+  })
+
+  it('drops a won status when new items make the board incomplete', () => {
+    const storage = new MemoryStorage()
+    saveGame(wonGame(makeCategories(1, 2)), storage)
+
+    const restored = loadGame(makeCategories(1, 3), storage)
+    expect(restored).not.toBeNull()
+    if (restored === null) return
+
+    expect(restored.status).toBe('playing')
+    // The completion the new item invalidated is forgotten, so finishing the
+    // category again is recorded (and pinged) as a new completion.
+    expect(restored.categoryCompletionMerges).toEqual({})
+  })
+
+  it('wins again once the new items are merged', () => {
+    const storage = new MemoryStorage()
+    saveGame(wonGame(makeCategories(1, 2)), storage)
+
+    const restored = loadGame(makeCategories(1, 3), storage)
+    expect(restored).not.toBeNull()
+    if (restored === null) return
+
+    const [group, added] = pair(bubblesOf(restored, 'category-0'))
+
+    expect(tryMerge(restored, group.id, added.id).kind).toBe('merged')
+    expect(recordCategoryCompletions(restored)).toEqual(['category-0'])
+    expect(checkWin(restored)).toBe(true)
+    expect(restored.status).toBe('won')
+  })
+
+  it('keeps a won status when the board is still complete', () => {
+    const categories = makeCategories(1, 2)
+    const storage = new MemoryStorage()
+    saveGame(wonGame(categories), storage)
+
+    const restored = loadGame(categories, storage)
+    expect(restored).not.toBeNull()
+    if (restored === null) return
+
+    expect(restored.status).toBe('won')
+    expect(restored.categoryCompletionMerges).toEqual({ 'category-0': 1 })
   })
 
   it('mixes new items into the board instead of parking them at the edge', () => {

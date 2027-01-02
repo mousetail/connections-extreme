@@ -939,3 +939,27 @@ categories:
       - Mimosa
       - Regulus
       - Castor
+  - name: Economic Concepts
+    id: economy
+    enabled: true
+    items:
+      - Supply and Demand
+      - Price Elasticity
+      - Tragedy of the Commons
+      - Marginal Utility
+      - Scarcity
+      - Oppertunity Cost
+      - Economies of Scale
+      - Inflation
+      - Comparative Advantage
+      - Sin Tax
+      - Rent Seeking
+      - Giffen Goods
+      - Substitution Effect
+      - Velben Goods
+      - Recession
+      - Gross Domestic Product
+      - Dutch Disease
+      - Liquidity Trap
+      - Demand Shock
+      - Boom and Bust
